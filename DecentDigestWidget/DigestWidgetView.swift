@@ -155,7 +155,8 @@ private struct DigestWidgetContent: View {
                     Text(day.date.addingTimeInterval(12 * 3_600), format: .dateTime.weekday(.abbreviated))
                         .font(.footnote.weight(.semibold))
                         .widgetAccentable()
-                    Text(day.condition)
+                    Text(WeatherRules.shortCondition(day))
+                        .accessibilityLabel(day.condition)
                         .foregroundStyle(tone(Theme.itemInk))
                     Text(WeatherRules.lowToHigh(day, unit: unit))
                         .monospacedDigit()
@@ -174,10 +175,10 @@ private struct DigestWidgetContent: View {
     private func lists(rows: Double) -> some View {
         HStack(alignment: .top, spacing: 11 + Self.panelInset) {
             if let events = entry.content.events {
-                column(WidgetPlan.calendar(events, now: entry.date, rows: rows)) { eventRow($0) }
+                column(WidgetPlan.calendar(events, now: entry.date, rows: rows)) { eventRow($0, wraps: $1) }
             }
             if let todos = entry.content.todos {
-                column(WidgetPlan.todos(todos, now: entry.date, rows: rows)) { todoRow($0) }
+                column(WidgetPlan.todos(todos, now: entry.date, rows: rows)) { todoRow($0, wraps: $1) }
                     .background {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .fill(tone(Theme.widgetPanel, 0.12))
@@ -194,16 +195,32 @@ private struct DigestWidgetContent: View {
         }
     }
 
-    private func column<Item: Sendable & Identifiable>(_ groups: [WidgetGroup<Item>], @ViewBuilder item: @escaping (Item) -> some View) -> some View {
+    /// The rows that fit, one line each. Room left under them goes to titles too long for one line,
+    /// from the top, so none is cut short beside empty space.
+    private func column<Item: Sendable & Identifiable>(_ groups: [WidgetGroup<Item>], @ViewBuilder item: @escaping (Item, _ wraps: Bool) -> some View) -> some View {
+        let count = groups.reduce(0) { $0 + $1.items.count }
+        return ViewThatFits(in: .vertical) {
+            ForEach(Array((0...count).reversed()), id: \.self) { wrapping in
+                rows(groups, wrapping: wrapping, item: item)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    /// The groups, with the first `wrapping` items free to take two lines.
+    private func rows<Item: Sendable & Identifiable>(_ groups: [WidgetGroup<Item>], wrapping: Int, @ViewBuilder item: @escaping (Item, _ wraps: Bool) -> some View) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
+                let before = groups.prefix(index).reduce(0) { $0 + $1.items.count }
                 Text(group.title)
                     .font(.footnote.weight(.semibold))
                     .widgetAccentable()
                     .frame(height: row)
                     .padding(.top, index == 0 ? 0 : row * WidgetPlan.gap)
                     .accessibilityAddTraits(.isHeader)
-                ForEach(group.items) { item($0) }
+                ForEach(Array(group.items.enumerated()), id: \.element.id) { place, one in
+                    item(one, before + place < wrapping)
+                }
                 if let note = group.note {
                     quiet(note)
                 }
@@ -213,7 +230,7 @@ private struct DigestWidgetContent: View {
             }
         }
         .lineLimit(1)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func quiet(_ text: String) -> some View {
@@ -223,7 +240,7 @@ private struct DigestWidgetContent: View {
             .frame(height: row)
     }
 
-    private func eventRow(_ event: AgendaEvent) -> some View {
+    private func eventRow(_ event: AgendaEvent, wraps: Bool) -> some View {
         let isNow = CalendarAgenda.timing(of: event, now: entry.date) == .now
         return Link(destination: WidgetLink.event(event.entry.start).url) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -235,10 +252,13 @@ private struct DigestWidgetContent: View {
                     .frame(width: timeWidth, alignment: .trailing)
                 Text(event.entry.title)
                     .font(.footnote)
+                    .lineLimit(wraps ? 2 : 1)
+                    .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(tone(Theme.itemInk))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: row)
+            .padding(.vertical, 1)
+            .frame(minHeight: row)
             .background { if isNow { nowMark } }
         }
         .accessibilityElement(children: .combine)
@@ -259,11 +279,13 @@ private struct DigestWidgetContent: View {
         .padding(.horizontal, -5)
     }
 
-    private func todoRow(_ todo: TodoEntry) -> some View {
+    private func todoRow(_ todo: TodoEntry, wraps: Bool) -> some View {
         Link(destination: WidgetLink.todo(todo.id).url) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(todo.title)
                     .font(.footnote)
+                    .lineLimit(wraps ? 2 : 1)
+                    .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(tone(Theme.itemInk))
                 Spacer(minLength: 0)
                 if let note = TodoRules.note(for: todo, now: entry.date) {
@@ -274,7 +296,8 @@ private struct DigestWidgetContent: View {
                         .layoutPriority(1)
                 }
             }
-            .frame(height: row)
+            .padding(.vertical, 1)
+            .frame(minHeight: row)
         }
         .accessibilityElement(children: .combine)
     }

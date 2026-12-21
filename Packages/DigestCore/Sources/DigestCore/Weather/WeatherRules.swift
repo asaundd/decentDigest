@@ -352,6 +352,19 @@ public enum WeatherRules {
         return "\(clock) \(last == "a" ? "am" : "pm")"
     }
 
+    /// A day's condition in a word or two, for the widget's narrow five-day columns.
+    public static func shortCondition(_ day: WeatherDay) -> String {
+        if day.condition.count <= 8 { return day.condition }
+        if day.condition.lowercased().hasPrefix("partly") { return "Some sun" }
+        return switch day.sky {
+        case .clear: "Clear"
+        case .cloudy: "Cloudy"
+        case .rain: "Rain"
+        case .snow: "Snow"
+        case .storm: "Storms"
+        }
+    }
+
     /// Weather services write conditions in title case ("Partly Cloudy"); the digest uses sentence case.
     public static func sentenceCase(_ text: String) -> String {
         capitalized(text.lowercased())

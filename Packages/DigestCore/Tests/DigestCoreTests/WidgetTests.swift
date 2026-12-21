@@ -61,6 +61,29 @@ private func todoPlan(_ todos: [TodoEntry], rows: Double) -> [WidgetGroup<TodoEn
     #expect(today.more == 4)
 }
 
+@Test func widgetCountsEveryGroupThatIsCutShort() {
+    let today = TodoEntry(id: "today", title: "Today", listName: "", due: at(0))
+    let someday = (1...3).map { TodoEntry(id: "s\($0)", title: "Someday", listName: "") }
+    // Today takes two rows and Anytime's name 1.2.
+    let two = todoPlan([today] + someday, rows: 5.2)
+    #expect(two.last?.items.count == 1)
+    #expect(two.last?.more == 2)
+    let one = todoPlan([today] + someday, rows: 4.2)
+    #expect(one.last?.items.isEmpty == true)
+    #expect(one.last?.more == 3)
+}
+
+@Test func fiveDayConditionsStayShort() {
+    func short(_ condition: String, _ sky: Sky) -> String {
+        WeatherRules.shortCondition(WeatherDay(date: at(0), high: 60, low: 45, condition: condition, sky: sky))
+    }
+    #expect(short("Drizzle", .rain) == "Drizzle")
+    #expect(short("Partly cloudy", .cloudy) == "Some sun")
+    #expect(short("Mostly cloudy", .cloudy) == "Cloudy")
+    #expect(short("Isolated thunderstorms", .storm) == "Storms")
+    #expect(short("Heavy rain", .rain) == "Rain")
+}
+
 @Test func widgetNeverShowsADayNameAlone() {
     let events = [event("a", at(10), at(11)), event("b", at(10, day: 1), at(11, day: 1))]
     // Today takes two rows; Tuesday needs 2.2 more.

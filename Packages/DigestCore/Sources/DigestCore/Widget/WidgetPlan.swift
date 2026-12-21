@@ -4,7 +4,7 @@ import Foundation
 public struct WidgetGroup<Item: Sendable & Identifiable>: Sendable, Identifiable {
     public var title: String
     public var items: [Item]
-    /// Items left out for want of room, said as "2 more". Only for what is due now: today and past due.
+    /// Items left out for want of room, said as "2 more".
     public var more = 0
     /// In place of items, when there are none: "Nothing else today."
     public var note: String?
@@ -25,7 +25,7 @@ public enum WidgetPlan {
         let week = CalendarAgenda.week(events, now: now, calendar: calendar)
         let today = week.first?.items ?? []
         let left = today.filter { CalendarAgenda.timing(of: $0, now: now) != .past }
-        var sections = [Section(title: "Today", items: left, saysMore: true, note: today.isEmpty ? "Nothing today." : "Nothing else today.")]
+        var sections = [Section(title: "Today", items: left, note: today.isEmpty ? "Nothing today." : "Nothing else today.")]
         sections += later(week.dropFirst(), now: now, calendar: calendar, locale: locale)
         return fit(sections, rows: rows)
     }
@@ -35,8 +35,8 @@ public enum WidgetPlan {
         let plan = TodoRules.plan(todos, now: now, showAll: true, calendar: calendar)
         let days = plan.days.map { (day: $0.day, items: $0.items) }
         let isToday = { (day: Date) in calendar.isDate(day, inSameDayAs: now) }
-        var sections = [Section(title: "Past due", items: plan.pastDue, mostRows: pastDueRows, saysMore: true)]
-        sections.append(Section(title: "To do today", items: days.first { isToday($0.day) }?.items ?? [], saysMore: true))
+        var sections = [Section(title: "Past due", items: plan.pastDue, mostRows: pastDueRows)]
+        sections.append(Section(title: "To do today", items: days.first { isToday($0.day) }?.items ?? []))
         sections += later(days.filter { !isToday($0.day) }[...], now: now, calendar: calendar, locale: locale)
         sections.append(Section(title: "Anytime", items: plan.anytime))
         let groups = fit(sections, rows: rows)
@@ -49,7 +49,6 @@ public enum WidgetPlan {
         var title: String
         var items: [Item]
         var mostRows: Int?
-        var saysMore = false
         /// Shown when there are no items; without one the section is left out.
         var note: String?
     }
@@ -77,7 +76,8 @@ public enum WidgetPlan {
             }
             var shown = min(room, section.items.count)
             var more = 0
-            if section.saysMore, shown < section.items.count, room >= 2 {
+            // The count takes the last row, even when that is the only one: nothing is left out unsaid.
+            if shown < section.items.count {
                 shown = room - 1
                 more = section.items.count - shown
             }

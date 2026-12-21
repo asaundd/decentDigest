@@ -36,7 +36,7 @@ enum Theme {
     /// A pale slate tint behind the event happening now.
     static let nowTint = Color(light: 0xE8E8EE, dark: 0x2A2C33)
     /// The widget's To do side, a shade off the page, so the two lists read apart without a line.
-    static let widgetPanel = Color(light: 0xF0F0EB, dark: 0x1F2422)
+    static let widgetPanel = Color(light: 0xF0F0EB, dark: 0x262C2A)
     /// Faint, still bars that stand in for rows while a slow read finishes.
     static let placeholder = Color(light: 0xEDEDE9, dark: 0x232826)
     /// The small square buttons on the ribbon, a shade darker than the card.
