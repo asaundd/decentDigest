@@ -38,6 +38,18 @@ public enum WeatherRules {
         return report.condition
     }
 
+    /// When today's rain or snow ends, for a day that is still dry: "Rain until 10 pm." Said after
+    /// "Rain after 4 pm" in the widget. Nil when it is wet now, stays dry, or doesn't stop in the hours known.
+    public static func stopLine(_ report: WeatherReport, now: Date, calendar: Calendar = .current, locale: Locale = .current) -> String? {
+        let thisHour = calendar.dateInterval(of: .hour, for: now)?.start ?? now
+        let rest = report.hours.filter { $0.date >= thisHour }
+        guard !report.sky.isWet, rest.first?.sky.isWet != true,
+              let wet = rest.firstIndex(where: { $0.sky.isWet }),
+              calendar.isDate(rest[wet].date, inSameDayAs: now),
+              let dry = rest[wet...].first(where: { !$0.sky.isWet }) else { return nil }
+        return "\(word(for: rest[wet].sky)) until \(hour(dry.date, calendar: calendar, locale: locale))."
+    }
+
     /// "High 61° · Low 46°".
     public static func highLow(_ day: WeatherDay, unit: TemperatureUnit) -> String {
         "High \(unit.degrees(day.high)) · Low \(unit.degrees(day.low))"

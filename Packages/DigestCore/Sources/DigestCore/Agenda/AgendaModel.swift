@@ -147,7 +147,8 @@ public final class AgendaModel {
         for id in checkedIDs { finishChecking(id) }
     }
 
-    private enum Keys {
+    /// Also read by `SharedSettings`, which copies them for the widget.
+    enum Keys {
         static let excludedCalendars = "agenda.excludedCalendarIDs"
         static let excludedLists = "agenda.excludedListIDs"
     }

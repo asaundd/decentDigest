@@ -1,0 +1,191 @@
+import Foundation
+import Testing
+@testable import DigestCore
+
+private let utc: Calendar = {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "UTC")!
+    return calendar
+}()
+
+private let us = Locale(identifier: "en_US")
+
+/// Monday Nov 9 2026 at the given hour and minute, UTC, shifted by whole days.
+private func at(_ hour: Int, _ minute: Int = 0, day: Int = 0) -> Date {
+    utc.date(from: DateComponents(year: 2026, month: 11, day: 9 + day, hour: hour, minute: minute))!
+}
+
+private func event(_ id: String, _ start: Date, _ end: Date, allDay: Bool = false) -> CalendarEntry {
+    CalendarEntry(id: id, title: id, start: start, end: end, isAllDay: allDay, calendarName: "Home")
+}
+
+private func forecast(wet: ClosedRange<Int>? = nil, fetchedAt: Date = at(9, 41)) -> WeatherReport {
+    let hours = (0..<48).map { hour in
+        WeatherHour(date: at(hour), sky: wet?.contains(hour) == true ? .rain : .cloudy, temperature: Double(30 + hour), condition: "Hour \(hour)")
+    }
+    func day(_ offset: Int) -> WeatherDay {
+        WeatherDay(date: at(0, day: offset), high: 60 + Double(offset), low: 45, condition: "Cloudy", sky: .cloudy)
+    }
+    return WeatherReport(fetchedAt: fetchedAt, temperature: 48, condition: "Cloudy", sky: .cloudy, today: day(0), hours: hours, days: (1...6).map(day))
+}
+
+private func calendarPlan(_ events: [CalendarEntry], now: Date, rows: Double) -> [WidgetGroup<AgendaEvent>] {
+    WidgetPlan.calendar(events, now: now, rows: rows, calendar: utc, locale: us)
+}
+
+private func todoPlan(_ todos: [TodoEntry], rows: Double) -> [WidgetGroup<TodoEntry>] {
+    WidgetPlan.todos(todos, now: at(9), rows: rows, calendar: utc, locale: us)
+}
+
+// MARK: What fits
+
+@Test func widgetLeavesOutEventsThatAreOver() {
+    let events = [event("run", at(7), at(8)), event("coffee", at(9), at(10)), event("lunch", at(12), at(13))]
+    #expect(calendarPlan(events, now: at(9, 41), rows: 10).first?.items.map(\.entry.id) == ["coffee", "lunch"])
+}
+
+@Test func widgetSaysWhenTodayIsDone() {
+    let run = event("run", at(7), at(8))
+    let tomorrow = event("dentist", at(9, day: 1), at(10, day: 1))
+    let groups = calendarPlan([run, tomorrow], now: at(20), rows: 10)
+    #expect(groups.map(\.title) == ["Today", "Tuesday"])
+    #expect(groups[0].note == "Nothing else today.")
+    #expect(calendarPlan([tomorrow], now: at(20), rows: 10)[0].note == "Nothing today.")
+}
+
+@Test func widgetCountsTodaysEventsThatDoNotFit() {
+    let events = (10..<18).map { event("e\($0)", at($0), at($0, 30)) }
+    let today = calendarPlan(events, now: at(9), rows: 6)[0]
+    // One row for the name, four events, one for "4 more".
+    #expect(today.items.count == 4)
+    #expect(today.more == 4)
+}
+
+@Test func widgetNeverShowsADayNameAlone() {
+    let events = [event("a", at(10), at(11)), event("b", at(10, day: 1), at(11, day: 1))]
+    // Today takes two rows; Tuesday needs 2.2 more.
+    #expect(calendarPlan(events, now: at(9), rows: 4.1).count == 1)
+    #expect(calendarPlan(events, now: at(9), rows: 4.2).count == 2)
+}
+
+@Test func widgetShowsThreeDaysAtMost() {
+    let events = (0..<5).map { event("e\($0)", at(10, day: $0), at(11, day: $0)) }
+    #expect(calendarPlan(events, now: at(9), rows: 30).map(\.title) == ["Today", "Tuesday", "Wednesday"])
+}
+
+@Test func manyPastDueLeaveRoomForToday() {
+    let old = (1...6).map { TodoEntry(id: "old\($0)", title: "Old", listName: "", due: at(0, day: -$0)) }
+    let today = TodoEntry(id: "today", title: "Today", listName: "", due: at(0))
+    let someday = TodoEntry(id: "someday", title: "Someday", listName: "")
+    let groups = todoPlan(old + [today, someday], rows: 12)
+    #expect(groups.map(\.title) == ["Past due", "To do today", "Anytime"])
+    #expect(groups[0].items.count == 2)
+    #expect(groups[0].more == 4)
+}
+
+@Test func widgetSaysWhenThereIsNothingToDo() {
+    let groups = todoPlan([], rows: 10)
+    #expect(groups.count == 1)
+    #expect(groups[0].note == "Nothing to do.")
+}
+
+// MARK: The forecast between fetches
+
+@Test func forecastMovesOnWithTheHour() {
+    let report = forecast(wet: 16...21)
+    #expect(report.asOf(at(9, 50), calendar: utc)?.temperature == 48)
+    let evening = report.asOf(at(17, 30), calendar: utc)
+    #expect(evening?.temperature == 47)
+    #expect(evening?.sky == .rain)
+    #expect(evening?.condition == "Hour 17")
+}
+
+@Test func forecastRollsOverAtMidnight() {
+    let next = forecast().asOf(at(1, day: 1), calendar: utc)
+    #expect(next?.today.high == 61)
+    #expect(next?.days.count == 5)
+    #expect(next?.temperature == 55)
+    // Past the hours known, an old temperature would be wrong.
+    #expect(forecast().asOf(at(9, day: 3), calendar: utc) == nil)
+}
+
+@Test func widgetSaysWhenRainStops() {
+    func line(_ report: WeatherReport, _ now: Date) -> String? {
+        WeatherRules.stopLine(report, now: now, calendar: utc, locale: us)
+    }
+    #expect(line(forecast(wet: 16...21), at(9, 41)) == "Rain until 10 pm.")
+    #expect(line(forecast(wet: 22...25), at(9, 41)) == "Rain until 2 am.")
+    // Dry, or starting only tomorrow.
+    #expect(line(forecast(), at(9, 41)) == nil)
+    #expect(line(forecast(wet: 26...30), at(9, 41)) == nil)
+    // Raining already: "Rain until 10 pm" is said beside the temperature.
+    #expect(line(forecast(wet: 9...21), at(9, 41)) == nil)
+}
+
+// MARK: Updates
+
+@Test func widgetRedrawsAsEventsStartAndEnd() {
+    let events = [event("coffee", at(9, 30), at(10, 15)), event("holiday", at(0), at(0, day: 1), allDay: true)]
+    #expect(WidgetTimeline.moments(now: at(9, 41), events: events, hasWeather: false, calendar: utc) == [at(9, 41), at(10, 15), at(0, day: 1)])
+    let hourly = WidgetTimeline.moments(now: at(9, 41), events: events, hasWeather: true, calendar: utc)
+    #expect(Array(hourly.prefix(4)) == [at(9, 41), at(10), at(10, 15), at(11)])
+}
+
+@Test func widgetRefreshesMoreOftenNearRain() {
+    func minutes(_ report: WeatherReport?, _ now: Date) -> Double {
+        WidgetTimeline.nextRefresh(now: now, report: report, calendar: utc).timeIntervalSince(now) / 60
+    }
+    #expect(minutes(forecast(), at(9)) == 60)
+    #expect(minutes(forecast(wet: 11...12), at(9)) == 30)
+    #expect(minutes(forecast(), at(23)) == 180)
+    #expect(minutes(nil, at(9)) == 60)
+}
+
+// MARK: What the app hands over
+
+@MainActor
+@Test func widgetSeesTheReadersChoices() throws {
+    let app = try #require(UserDefaults(suiteName: "widget-test-app"))
+    let shared = try #require(UserDefaults(suiteName: "widget-test-shared"))
+    for defaults in [app, shared] {
+        for key in defaults.dictionaryRepresentation().keys { defaults.removeObject(forKey: key) }
+    }
+    #expect(!WidgetSettings(shared: shared).isSetUp)
+
+    let preferences = DigestPreferences(defaults: app)
+    preferences.finishSetup()
+    preferences.setShown(false, .todos)
+    app.set(["work"], forKey: AgendaModel.Keys.excludedCalendars)
+    let place = WeatherPlace(name: "Brooklyn, NY", latitude: 40.68, longitude: -73.94, isCurrentLocation: true)
+    app.set(try JSONEncoder().encode(place), forKey: WeatherModel.Keys.place)
+    app.set(try JSONEncoder().encode(forecast()), forKey: WeatherModel.Keys.report)
+
+    SharedSettings.publish(from: app, to: shared, hasPlace: true)
+    var settings = WidgetSettings(shared: shared)
+    #expect(settings.isSetUp && settings.showsWeather && settings.showsCalendar && !settings.showsTodos)
+    #expect(settings.excludedCalendarIDs == ["work"])
+    #expect(settings.place == place)
+    #expect(settings.report?.fetchedAt == at(9, 41))
+
+    // A newer forecast the widget fetched itself wins, until the place changes.
+    SharedSettings.keep(forecast(fetchedAt: at(11)), for: place, in: shared)
+    #expect(WidgetSettings(shared: shared).report?.fetchedAt == at(11))
+    let lyon = WeatherPlace(name: "Lyon, France", latitude: 45.76, longitude: 4.84, isCurrentLocation: false)
+    app.set(try JSONEncoder().encode(lyon), forKey: WeatherModel.Keys.typedCity)
+    SharedSettings.publish(from: app, to: shared, hasPlace: true)
+    settings = WidgetSettings(shared: shared)
+    #expect(settings.place == lyon)
+    #expect(settings.report == nil)
+
+    // Location turned off and no city: the widget forgets the place.
+    SharedSettings.publish(from: app, to: shared, hasPlace: false)
+    #expect(WidgetSettings(shared: shared).place == nil)
+}
+
+@Test func widgetLinksSurviveTheTrip() {
+    for link in [WidgetLink.event(at(9, 30)), .todo("A1/B2 &?=+"), .weather] {
+        #expect(WidgetLink(link.url) == link)
+    }
+    #expect(WidgetLink(URL(string: "https://example.com/event?at=1")!) == nil)
+    #expect(WidgetLink(URL(string: "decentdigest://widget/todo")!) == nil)
+}

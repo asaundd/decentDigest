@@ -31,14 +31,21 @@ public struct WeatherDay: Codable, Sendable, Hashable, Identifiable {
     }
 }
 
-/// One hour of today's forecast, used to say when rain starts or stops.
+/// One hour of the forecast, used to say when rain starts or stops, and by the widget to keep the
+/// temperature current between fetches.
 public struct WeatherHour: Codable, Sendable, Hashable {
     public var date: Date
     public var sky: Sky
+    /// In °F. Nil in a forecast cached by an earlier version.
+    public var temperature: Double?
+    /// Sentence case.
+    public var condition: String?
 
-    public init(date: Date, sky: Sky) {
+    public init(date: Date, sky: Sky, temperature: Double? = nil, condition: String? = nil) {
         self.date = date
         self.sky = sky
+        self.temperature = temperature
+        self.condition = condition
     }
 }
 
@@ -51,7 +58,7 @@ public struct WeatherReport: Codable, Sendable, Hashable {
     public var condition: String
     public var sky: Sky
     public var today: WeatherDay
-    /// The rest of today, hour by hour.
+    /// Today and tomorrow, hour by hour.
     public var hours: [WeatherHour]
     /// The days after today, in order.
     public var days: [WeatherDay]

@@ -14,10 +14,17 @@ public struct WeatherKitSource: WeatherProvider {
         let days = daily.forecast.map(Self.day)
         // The first forecast day is today where the place is.
         guard let today = days.first else { throw WeatherKitSourceError.noForecast }
-        let endOfToday = today.date.addingTimeInterval(86_400)
+        let endOfTomorrow = today.date.addingTimeInterval(2 * 86_400)
         let hours = hourly.forecast
-            .filter { $0.date < endOfToday }
-            .map { WeatherHour(date: $0.date, sky: Self.sky($0.condition, precipitation: $0.precipitation, chance: $0.precipitationChance)) }
+            .filter { $0.date < endOfTomorrow }
+            .map { hour in
+                WeatherHour(
+                    date: hour.date,
+                    sky: Self.sky(hour.condition, precipitation: hour.precipitation, chance: hour.precipitationChance),
+                    temperature: hour.temperature.converted(to: .fahrenheit).value,
+                    condition: WeatherRules.sentenceCase(hour.condition.description)
+                )
+            }
         return WeatherReport(
             fetchedAt: now,
             temperature: current.temperature.converted(to: .fahrenheit).value,
