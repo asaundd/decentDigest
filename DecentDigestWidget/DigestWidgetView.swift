@@ -212,19 +212,24 @@ private struct DigestWidgetContent: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
                 let before = groups.prefix(index).reduce(0) { $0 + $1.items.count }
-                Text(group.title)
-                    .font(.footnote.weight(.semibold))
-                    .widgetAccentable()
-                    .frame(height: row)
-                    .padding(.top, index == 0 ? 0 : row * WidgetPlan.gap)
-                    .accessibilityAddTraits(.isHeader)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(group.title)
+                        .font(.footnote.weight(.semibold))
+                        .widgetAccentable()
+                        .accessibilityAddTraits(.isHeader)
+                    if group.more > 0, group.saysMoreBesideTitle {
+                        quiet("\(group.more) more")
+                    }
+                }
+                .frame(height: row)
+                .padding(.top, index == 0 ? 0 : row * WidgetPlan.gap)
                 ForEach(Array(group.items.enumerated()), id: \.element.id) { place, one in
                     item(one, before + place < wrapping)
                 }
                 if let note = group.note {
                     quiet(note)
                 }
-                if group.more > 0 {
+                if group.more > 0, !group.saysMoreBesideTitle {
                     quiet("\(group.more) more")
                 }
             }

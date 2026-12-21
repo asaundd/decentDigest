@@ -68,9 +68,11 @@ private func todoPlan(_ todos: [TodoEntry], rows: Double) -> [WidgetGroup<TodoEn
     let two = todoPlan([today] + someday, rows: 5.2)
     #expect(two.last?.items.count == 1)
     #expect(two.last?.more == 2)
+    #expect(two.last?.saysMoreBesideTitle == false)
     let one = todoPlan([today] + someday, rows: 4.2)
-    #expect(one.last?.items.isEmpty == true)
-    #expect(one.last?.more == 3)
+    #expect(one.last?.items.count == 1)
+    #expect(one.last?.more == 2)
+    #expect(one.last?.saysMoreBesideTitle == true)
 }
 
 @Test func fiveDayConditionsStayShort() {

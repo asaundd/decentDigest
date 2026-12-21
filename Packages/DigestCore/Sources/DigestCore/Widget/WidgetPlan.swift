@@ -6,6 +6,8 @@ public struct WidgetGroup<Item: Sendable & Identifiable>: Sendable, Identifiable
     public var items: [Item]
     /// Items left out for want of room, said as "2 more".
     public var more = 0
+    /// With room for a single row, it goes to an item and the count sits beside the group's name.
+    public var saysMoreBesideTitle = false
     /// In place of items, when there are none: "Nothing else today."
     public var note: String?
 
@@ -76,13 +78,13 @@ public enum WidgetPlan {
             }
             var shown = min(room, section.items.count)
             var more = 0
-            // The count takes the last row, even when that is the only one: nothing is left out unsaid.
+            let besideTitle = room == 1
             if shown < section.items.count {
-                shown = room - 1
+                if !besideTitle { shown = room - 1 }
                 more = section.items.count - shown
             }
-            groups.append(WidgetGroup(title: section.title, items: Array(section.items.prefix(shown)), more: more))
-            left -= heading + Double(shown + (more > 0 ? 1 : 0))
+            groups.append(WidgetGroup(title: section.title, items: Array(section.items.prefix(shown)), more: more, saysMoreBesideTitle: besideTitle))
+            left -= heading + Double(shown + (more > 0 && !besideTitle ? 1 : 0))
         }
         return groups
     }
