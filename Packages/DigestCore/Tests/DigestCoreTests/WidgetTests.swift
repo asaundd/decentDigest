@@ -93,9 +93,18 @@ private func todoPlan(_ todos: [TodoEntry], rows: Double) -> [WidgetGroup<TodoEn
     #expect(calendarPlan(events, now: at(9), rows: 4.2).count == 2)
 }
 
-@Test func widgetShowsThreeDaysAtMost() {
+@Test func widgetLooksFurtherAheadWhenThereIsRoom() {
     let events = (0..<5).map { event("e\($0)", at(10, day: $0), at(11, day: $0)) }
-    #expect(calendarPlan(events, now: at(9), rows: 30).map(\.title) == ["Today", "Tuesday", "Wednesday"])
+    #expect(calendarPlan(events, now: at(9), rows: 30).map(\.title) == ["Today", "Tuesday", "Wednesday", "Thursday", "Friday"])
+    #expect(calendarPlan(events, now: at(9), rows: 7).map(\.title) == ["Today", "Tuesday", "Wednesday"])
+}
+
+@Test func laterDaysNeverPushAnytimeOut() {
+    let dated = (0..<5).map { TodoEntry(id: "d\($0)", title: "Dated", listName: "", due: at(0, day: $0)) }
+    let someday = TodoEntry(id: "someday", title: "Someday", listName: "")
+    // Six groups of one take 6 names, 6 items and 5 gaps: 13 rows.
+    #expect(todoPlan(dated + [someday], rows: 13).map(\.title) == ["To do today", "Tuesday", "Wednesday", "Thursday", "Friday", "Anytime"])
+    #expect(todoPlan(dated + [someday], rows: 12.9).map(\.title) == ["To do today", "Tuesday", "Wednesday", "Anytime"])
 }
 
 @Test func manyPastDueLeaveRoomForToday() {

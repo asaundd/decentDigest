@@ -22,7 +22,8 @@ public enum WidgetPlan {
     /// Past due takes at most this many rows, so old to-dos never push today's out.
     static let pastDueRows = 3
 
-    /// What is left of today, then the next two days that have anything. Events that are over leave.
+    /// What is left of today, then every day this week that has anything, as far as there is room.
+    /// Events that are over leave.
     public static func calendar(_ events: [CalendarEntry], now: Date, rows: Double, calendar: Calendar = .current, locale: Locale = .current) -> [WidgetGroup<AgendaEvent>] {
         let week = CalendarAgenda.week(events, now: now, calendar: calendar)
         let today = week.first?.items ?? []
@@ -32,16 +33,19 @@ public enum WidgetPlan {
         return fit(sections, rows: rows)
     }
 
-    /// Past due, today, the next two days that have anything, then Anytime, in the app's order.
+    /// Past due, today, the next two days that have anything, then Anytime, in the app's order. The rest
+    /// of the week joins before Anytime only when everything fits, so it never pushes an undated to-do out.
     public static func todos(_ todos: [TodoEntry], now: Date, rows: Double, calendar: Calendar = .current, locale: Locale = .current) -> [WidgetGroup<TodoEntry>] {
         let plan = TodoRules.plan(todos, now: now, showAll: true, calendar: calendar)
         let days = plan.days.map { (day: $0.day, items: $0.items) }
         let isToday = { (day: Date) in calendar.isDate(day, inSameDayAs: now) }
         var sections = [Section(title: "Past due", items: plan.pastDue, mostRows: pastDueRows)]
         sections.append(Section(title: "To do today", items: days.first { isToday($0.day) }?.items ?? []))
-        sections += later(days.filter { !isToday($0.day) }[...], now: now, calendar: calendar, locale: locale)
-        sections.append(Section(title: "Anytime", items: plan.anytime))
-        let groups = fit(sections, rows: rows)
+        let ahead = later(days.filter { !isToday($0.day) }[...], now: now, calendar: calendar, locale: locale)
+        let anytime = [Section(title: "Anytime", items: plan.anytime)]
+        let week = sections + ahead + anytime
+        let fits = height(week) <= rows + 0.01
+        let groups = fit(fits ? week : sections + ahead.prefix(DayPlanner.maxDays - 1) + anytime, rows: rows)
         return groups.isEmpty ? [WidgetGroup(title: "To do", items: [], note: "Nothing to do.")] : groups
     }
 
@@ -57,8 +61,13 @@ public enum WidgetPlan {
 
     private static func later<Item>(_ days: ArraySlice<(day: Date, items: [Item])>, now: Date, calendar: Calendar, locale: Locale) -> [Section<Item>] {
         days.filter { !$0.items.isEmpty }
-            .prefix(DayPlanner.maxDays - 1)
             .map { Section(title: AgendaFormat.dayName($0.day, now: now, calendar: calendar, locale: locale), items: $0.items) }
+    }
+
+    /// The rows it takes to show everything.
+    private static func height<Item>(_ sections: [Section<Item>]) -> Double {
+        let shown = sections.filter { !$0.items.isEmpty }
+        return shown.reduce(-gap) { $0 + 1 + gap + Double(min($1.items.count, $1.mostRows ?? .max)) }
     }
 
     static func fit<Item>(_ sections: [Section<Item>], rows: Double) -> [WidgetGroup<Item>] {

@@ -36,7 +36,9 @@ private struct DigestWidgetContent: View {
     @ScaledMetric(relativeTo: .footnote) private var row: CGFloat = 20
     @ScaledMetric(relativeTo: .footnote) private var timeWidth: CGFloat = 42
 
-    private static let margin: CGFloat = 16
+    private static let margin: CGFloat = 20
+    /// How far items sit in from their day or group's name.
+    private static let indent: CGFloat = 6
     /// How far the To do panel reaches past its text.
     private static let panelInset: CGFloat = 9
 
@@ -112,13 +114,6 @@ private struct DigestWidgetContent: View {
                 Spacer(minLength: 0)
             }
             .frame(height: 48)
-            // Apple asks for its mark wherever its forecast shows; the legal link is in the app's footer.
-            .overlay(alignment: .topTrailing) {
-                Text("\u{F8FF} Weather")
-                    .font(.system(size: 10))
-                    .foregroundStyle(tone(Theme.secondary, 0.6))
-                    .accessibilityLabel("Apple Weather")
-            }
             if let line = line(report, unit: unit) {
                 Text(line)
                     .font(.footnote)
@@ -178,14 +173,7 @@ private struct DigestWidgetContent: View {
                 column(WidgetPlan.calendar(events, now: entry.date, rows: rows)) { eventRow($0, wraps: $1) }
             }
             if let todos = entry.content.todos {
-                column(WidgetPlan.todos(todos, now: entry.date, rows: rows)) { todoRow($0, wraps: $1) }
-                    .background {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(tone(Theme.widgetPanel, 0.12))
-                            .padding(.leading, -Self.panelInset)
-                            .padding(.trailing, -(Self.panelInset - 2))
-                            .padding(.vertical, -6)
-                    }
+                column(WidgetPlan.todos(todos, now: entry.date, rows: rows), onPanel: true) { todoRow($0, wraps: $1) }
             }
             if entry.content.events == nil, entry.content.todos == nil {
                 Text("Turn on Calendar or To do in Decent digest’s Settings to see them here.")
@@ -197,14 +185,24 @@ private struct DigestWidgetContent: View {
 
     /// The rows that fit, one line each. Room left under them goes to titles too long for one line,
     /// from the top, so none is cut short beside empty space.
-    private func column<Item: Sendable & Identifiable>(_ groups: [WidgetGroup<Item>], @ViewBuilder item: @escaping (Item, _ wraps: Bool) -> some View) -> some View {
+    private func column<Item: Sendable & Identifiable>(_ groups: [WidgetGroup<Item>], onPanel: Bool = false, @ViewBuilder item: @escaping (Item, _ wraps: Bool) -> some View) -> some View {
         let count = groups.reduce(0) { $0 + $1.items.count }
         return ViewThatFits(in: .vertical) {
             ForEach(Array((0...count).reversed()), id: \.self) { wrapping in
                 rows(groups, wrapping: wrapping, item: item)
             }
         }
+        .background { if onPanel { panel } }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    /// Behind the to-dos, ending where they end, so a short list leaves open page rather than an empty box.
+    private var panel: some View {
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(tone(Theme.widgetPanel, 0.12))
+            .padding(.leading, -Self.panelInset)
+            .padding(.trailing, -(Self.panelInset - 2))
+            .padding(.vertical, -6)
     }
 
     /// The groups, with the first `wrapping` items free to take two lines.
@@ -225,12 +223,15 @@ private struct DigestWidgetContent: View {
                 .padding(.top, index == 0 ? 0 : row * WidgetPlan.gap)
                 ForEach(Array(group.items.enumerated()), id: \.element.id) { place, one in
                     item(one, before + place < wrapping)
+                        .padding(.leading, Self.indent)
                 }
                 if let note = group.note {
                     quiet(note)
+                        .padding(.leading, Self.indent)
                 }
                 if group.more > 0, !group.saysMoreBesideTitle {
                     quiet("\(group.more) more")
+                        .padding(.leading, Self.indent)
                 }
             }
         }
@@ -254,7 +255,7 @@ private struct DigestWidgetContent: View {
                     .monospacedDigit()
                     .minimumScaleFactor(0.75)
                     .foregroundStyle(tone(Theme.secondary, 0.75))
-                    .frame(width: timeWidth, alignment: .trailing)
+                    .frame(width: timeWidth, alignment: .leading)
                 Text(event.entry.title)
                     .font(.footnote)
                     .lineLimit(wraps ? 2 : 1)
