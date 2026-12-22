@@ -265,6 +265,9 @@ private func todoPlan(_ todos: [TodoEntry], rows: Double) -> [WidgetGroup<TodoEn
     #expect(rain?.isAllWet == false)
     #expect(strip(forecast(wet: 9...30), at(11))?.isAllWet == true)
     #expect(strip(forecast(), at(11)) == nil)
+    // A few hours more show it stopping at 10.
+    #expect(strip(forecast(wet: 16...21), at(9, 41))?.hours.count == 14)
+    #expect(strip(forecast(wet: 16...21), at(9, 41))?.hours.last?.level == .dry)
     // Late today: the strip reaches midnight. Tomorrow's rain waits until it is within 12 hours.
     #expect(strip(forecast(wet: 20...22), at(6))?.hours.count == 18)
     #expect(strip(forecast(wet: 30...32), at(11)) == nil)

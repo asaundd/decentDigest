@@ -31,8 +31,10 @@ public struct RainStrip: Sendable, Equatable {
     public var isAllWet: Bool { hours.allSatisfy { $0.level > .dry } }
 
     static let usualHours = 12
+    static let mostHoursToShowTheEnd = 18
 
-    /// The next 12 hours, or through midnight when today's rain starts later than that. Nil when it stays dry.
+    /// The next 12 hours, or through midnight when today's rain starts later than that, and a few more
+    /// when that shows it stopping. Nil when it stays dry.
     public init?(_ report: WeatherReport, now: Date, calendar: Calendar = .current, locale: Locale = .current) {
         let thisHour = calendar.dateInterval(of: .hour, for: now)?.start ?? now
         let ahead = report.hours.filter { $0.date >= thisHour }
@@ -45,6 +47,9 @@ public struct RainStrip: Sendable, Equatable {
         if first >= count {
             guard calendar.isDate(ahead[first].date, inSameDayAs: now) else { return nil }
             count = ahead.prefix { calendar.isDate($0.date, inSameDayAs: now) }.count
+        }
+        if let stop = levels[first...].firstIndex(of: .dry), stop < Self.mostHoursToShowTheEnd {
+            count = max(count, stop + 1)
         }
         let step = max(3, Int((Double(count) / 4).rounded(.up)))
         hours = (0..<count).map { index in

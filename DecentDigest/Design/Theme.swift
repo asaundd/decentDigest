@@ -38,7 +38,7 @@ enum Theme {
     /// The widget's To do side, a shade off the page, so the two lists read apart without a line.
     static let widgetPanel = Color(light: 0xF0F0EB, dark: 0x262C2A)
     // The rain strip: dry hours, then rain or snow, stronger where it is heavier.
-    static let stripDry = Color(light: 0xE0E3E3, dark: 0x2C3331)
+    static let stripDry = Color(light: 0xE0E3E3, dark: 0x3A4240)
     static let stripLight = Color(light: 0xA9B7C6, dark: 0x5E7085)
     static let stripModerate = Color(light: 0x778BA0, dark: 0x8BA0B7)
     static let stripHeavy = Color(light: 0x4A5D73, dark: 0xB8C4D2)
