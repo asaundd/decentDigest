@@ -34,7 +34,7 @@ private struct DigestWidgetContent: View {
 
     @Environment(\.widgetRenderingMode) private var renderingMode
     @ScaledMetric(relativeTo: .footnote) private var row: CGFloat = 20
-    @ScaledMetric(relativeTo: .footnote) private var timeWidth: CGFloat = 42
+    @ScaledMetric(relativeTo: .footnote) private var timeWidth: CGFloat = 46
 
     private static let margin: CGFloat = 20
     /// How far items sit in from their day or group's name.
@@ -249,7 +249,7 @@ private struct DigestWidgetContent: View {
     private func eventRow(_ event: AgendaEvent, wraps: Bool) -> some View {
         let isNow = CalendarAgenda.timing(of: event, now: entry.date) == .now
         return Link(destination: WidgetLink.event(event.entry.start).url) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(AgendaFormat.timeColumn(event.label))
                     .font(.caption)
                     .monospacedDigit()
