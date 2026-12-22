@@ -187,6 +187,8 @@ private func todoPlan(_ todos: [TodoEntry], rows: Double) -> [WidgetGroup<TodoEn
     #expect(minutes(forecast(wet: 11...12), at(9)) == 30)
     #expect(minutes(forecast(fetchedAt: at(23)), at(23)) == 180)
     #expect(minutes(nil, at(9)) == 60)
+    // Checking for changes made in Calendar and Reminders.
+    #expect(WidgetTimeline.nextRefresh(now: at(9), report: nil, hasLists: true, calendar: utc) == at(9, 30))
     // The last fetch didn't come in time.
     #expect(minutes(forecast(fetchedAt: at(9)), at(10)) == 30)
 }

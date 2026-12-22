@@ -96,7 +96,7 @@ struct DigestProvider: AppIntentTimelineProvider {
         let entries = moments.map {
             DigestEntry(date: $0, content: content, background: options.background, showsFiveDays: options.showsFiveDays)
         }
-        return Timeline(entries: entries, policy: .after(WidgetTimeline.nextRefresh(now: now, report: content.report)))
+        return Timeline(entries: entries, policy: .after(WidgetTimeline.nextRefresh(now: now, report: content.report, hasLists: content.events != nil || content.todos != nil)))
     }
 
     /// The app's sample day, at 9:41 in the morning so it is full.
@@ -139,7 +139,7 @@ enum WidgetForecasts {
     /// stands: iOS gives an update only so long, and one that never comes leaves the widget blank.
     static func current(_ settings: WidgetSettings, shared: UserDefaults, now: Date) async -> WeatherReport? {
         guard let place = settings.place else { return nil }
-        if let report = settings.report, now.timeIntervalSince(report.fetchedAt) < WidgetTimeline.forecastReuse { return report }
+        if let report = settings.report, now.timeIntervalSince(report.fetchedAt) < WidgetTimeline.forecastReuse(report, now: now) { return report }
         let task: Task<WeatherReport?, Never>
         if let fetching, fetching.place == place {
             task = fetching.task

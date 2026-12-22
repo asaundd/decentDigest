@@ -12,8 +12,17 @@ public enum WidgetTimeline {
     static let mostMoments = 24
     /// How long an update waits for a new forecast before it draws the last one.
     public static let forecastWait: Duration = .seconds(4)
-    /// A forecast younger than this is used as it is.
-    public static let forecastReuse: TimeInterval = 25 * 60
+
+    /// A forecast younger than this is used as it is: under an hour, or under half an hour with rain,
+    /// snow or storms here or close. Forecasts count toward WeatherKit's quota.
+    public static func forecastReuse(_ report: WeatherReport, now: Date) -> TimeInterval {
+        (isWetSoon(report, now: now) ? 25 : 50) * 60
+    }
+
+    private static func isWetSoon(_ report: WeatherReport, now: Date) -> Bool {
+        let soon = now.addingTimeInterval(3 * 3_600)
+        return report.sky.isWet || report.hours.contains { $0.sky.isWet && $0.date > now.addingTimeInterval(-3_600) && $0.date < soon }
+    }
 
     /// Now, then each time something on the widget changes: an event starts or ends, a new hour of
     /// the forecast, a new day.
@@ -30,17 +39,16 @@ public enum WidgetTimeline {
         return [now] + ahead.prefix(mostMoments - 1)
     }
 
-    /// Hourly, twice as often when rain, snow or storms are here or close or the forecast is old, and every three hours
-    /// overnight. iOS allows only so many refreshes a day, and forecasts count toward WeatherKit's quota.
-    public static func nextRefresh(now: Date, report: WeatherReport?, calendar: Calendar = .current) -> Date {
-        let soon = now.addingTimeInterval(3 * 3_600)
-        let wetSoon = report.map { report in
-            report.sky.isWet || report.hours.contains { $0.sky.isWet && $0.date > now.addingTimeInterval(-3_600) && $0.date < soon }
-        } ?? false
+    /// Every half hour when the widget shows events or to-dos, since iOS doesn't tell it when they change
+    /// in Calendar or Reminders; otherwise hourly, or every half hour when rain, snow or storms are here
+    /// or close or the forecast is old. Every three hours overnight, unless it is wet. iOS allows only so
+    /// many refreshes a day.
+    public static func nextRefresh(now: Date, report: WeatherReport?, hasLists: Bool = false, calendar: Calendar = .current) -> Date {
         // The new forecast didn't come in time, so try again sooner.
-        let isOld = report.map { now.timeIntervalSince($0.fetchedAt) >= forecastReuse } ?? false
-        if wetSoon || isOld { return now.addingTimeInterval(30 * 60) }
+        let isOld = report.map { now.timeIntervalSince($0.fetchedAt) >= forecastReuse($0, now: now) } ?? false
+        if isOld || report.map({ isWetSoon($0, now: now) }) == true { return now.addingTimeInterval(30 * 60) }
         let hour = calendar.component(.hour, from: now)
-        return now.addingTimeInterval(hour >= 23 || hour < 4 ? 3 * 3_600 : 3_600)
+        if hour >= 23 || hour < 4 { return now.addingTimeInterval(3 * 3_600) }
+        return now.addingTimeInterval(hasLists ? 30 * 60 : 3_600)
     }
 }
