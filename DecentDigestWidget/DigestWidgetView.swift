@@ -189,10 +189,10 @@ private struct DigestWidgetContent: View {
     private func lists(rows: Double) -> some View {
         HStack(alignment: .top, spacing: 11 + Self.panelInset) {
             if let events = entry.content.events {
-                column(WidgetPlan.calendar(events, now: entry.date, rows: rows)) { eventRow($0, wraps: $1) }
+                column(WidgetPlan.calendar(events, now: entry.date, rows: rows)) { eventRow($0) }
             }
             if let todos = entry.content.todos {
-                column(WidgetPlan.todos(todos, now: entry.date, rows: rows), onPanel: true) { todoRow($0, wraps: $1) }
+                column(WidgetPlan.todos(todos, now: entry.date, rows: rows), onPanel: true) { todoRow($0) }
             }
             if entry.content.events == nil, entry.content.todos == nil {
                 Text("Turn on Calendar or To do in Decent digest’s Settings to see them here.")
@@ -204,13 +204,11 @@ private struct DigestWidgetContent: View {
 
     /// The rows that fit, one line each. Room left under them goes to titles too long for one line,
     /// from the top, so none is cut short beside empty space.
-    private func column<Item: Sendable & Identifiable>(_ groups: [WidgetGroup<Item>], onPanel: Bool = false, @ViewBuilder item: @escaping (Item, _ wraps: Bool) -> some View) -> some View {
-        let count = groups.reduce(0) { $0 + $1.items.count }
-        return ViewThatFits(in: .vertical) {
-            ForEach(Array((0...count).reversed()), id: \.self) { wrapping in
-                rows(groups, wrapping: wrapping, item: item)
-            }
+    private func column<Item: Sendable & Identifiable>(_ groups: [WidgetGroup<Item>], onPanel: Bool = false, @ViewBuilder item: @escaping (Item) -> some View) -> some View {
+        FittingRows(row: row) {
+            rows(groups, item: item)
         }
+        .lineLimit(1)
         .background { if onPanel { panel } }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -224,38 +222,33 @@ private struct DigestWidgetContent: View {
             .padding(.vertical, -6)
     }
 
-    /// The groups, with the first `wrapping` items free to take two lines.
-    private func rows<Item: Sendable & Identifiable>(_ groups: [WidgetGroup<Item>], wrapping: Int, @ViewBuilder item: @escaping (Item, _ wraps: Bool) -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
-                let before = groups.prefix(index).reduce(0) { $0 + $1.items.count }
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(group.title)
-                        .font(.footnote.weight(.semibold))
-                        .widgetAccentable()
-                        .accessibilityAddTraits(.isHeader)
-                    if group.more > 0, group.saysMoreBesideTitle {
-                        quiet("\(group.more) more")
-                    }
-                }
-                .frame(height: row)
-                .padding(.top, index == 0 ? 0 : row * WidgetPlan.gap)
-                ForEach(Array(group.items.enumerated()), id: \.element.id) { place, one in
-                    item(one, before + place < wrapping)
-                        .padding(.leading, Self.indent)
-                }
-                if let note = group.note {
-                    quiet(note)
-                        .padding(.leading, Self.indent)
-                }
-                if group.more > 0, !group.saysMoreBesideTitle {
+    @ViewBuilder
+    private func rows<Item: Sendable & Identifiable>(_ groups: [WidgetGroup<Item>], @ViewBuilder item: @escaping (Item) -> some View) -> some View {
+        ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(group.title)
+                    .font(.footnote.weight(.semibold))
+                    .widgetAccentable()
+                    .accessibilityAddTraits(.isHeader)
+                if group.more > 0, group.saysMoreBesideTitle {
                     quiet("\(group.more) more")
-                        .padding(.leading, Self.indent)
                 }
             }
+            .frame(height: row)
+            .padding(.top, index == 0 ? 0 : row * WidgetPlan.gap)
+            ForEach(group.items) { one in
+                item(one)
+                    .padding(.leading, Self.indent)
+            }
+            if let note = group.note {
+                quiet(note)
+                    .padding(.leading, Self.indent)
+            }
+            if group.more > 0, !group.saysMoreBesideTitle {
+                quiet("\(group.more) more")
+                    .padding(.leading, Self.indent)
+            }
         }
-        .lineLimit(1)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func quiet(_ text: String) -> some View {
@@ -265,7 +258,7 @@ private struct DigestWidgetContent: View {
             .frame(height: row)
     }
 
-    private func eventRow(_ event: AgendaEvent, wraps: Bool) -> some View {
+    private func eventRow(_ event: AgendaEvent) -> some View {
         let isNow = CalendarAgenda.timing(of: event, now: entry.date) == .now
         return Link(destination: WidgetLink.event(event.entry.start).url) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -277,8 +270,7 @@ private struct DigestWidgetContent: View {
                     .frame(width: timeWidth, alignment: .leading)
                 Text(event.entry.title)
                     .font(.footnote)
-                    .lineLimit(wraps ? 2 : 1)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(2)
                     .foregroundStyle(tone(Theme.itemInk))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -304,13 +296,12 @@ private struct DigestWidgetContent: View {
         .padding(.horizontal, -5)
     }
 
-    private func todoRow(_ todo: TodoEntry, wraps: Bool) -> some View {
+    private func todoRow(_ todo: TodoEntry) -> some View {
         Link(destination: WidgetLink.todo(todo.id).url) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(todo.title)
                     .font(.footnote)
-                    .lineLimit(wraps ? 2 : 1)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(2)
                     .foregroundStyle(tone(Theme.itemInk))
                 Spacer(minLength: 0)
                 if let note = TodoRules.note(for: todo, now: entry.date) {
@@ -325,6 +316,41 @@ private struct DigestWidgetContent: View {
             .frame(minHeight: row)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Rows top to bottom, one line each, with any height left over going to the ones that want a second
+/// line, from the top. Measured in one pass: drawing each arrangement to see which fits costs far more,
+/// and iOS drops an update that takes too much.
+private struct FittingRows: Layout {
+    /// The height of a one-line row.
+    var row: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
+        let width = proposal.width ?? 0
+        return CGSize(width: width, height: heights(width: width, space: proposal.height, subviews).reduce(0, +))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
+        var y = bounds.minY
+        // The size settled on above, so both passes agree.
+        for (subview, height) in zip(subviews, heights(width: bounds.width, space: proposal.height ?? bounds.height, subviews)) {
+            subview.place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: bounds.width, height: height))
+            y += height
+        }
+    }
+
+    private func heights(width: CGFloat, space: CGFloat?, _ subviews: Subviews) -> [CGFloat] {
+        var heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: row)).height }
+        var room = (space ?? .infinity) - heights.reduce(0, +)
+        for (index, subview) in subviews.enumerated() {
+            let extra = subview.sizeThatFits(ProposedViewSize(width: width, height: nil)).height - heights[index]
+            if extra > 0, extra <= room {
+                heights[index] += extra
+                room -= extra
+            }
+        }
+        return heights
     }
 }
 

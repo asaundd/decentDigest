@@ -174,6 +174,9 @@ private func todoPlan(_ todos: [TodoEntry], rows: Double) -> [WidgetGroup<TodoEn
     #expect(WidgetTimeline.moments(now: at(9, 41), events: events, hasWeather: false, calendar: utc) == [at(9, 41), at(10, 15), at(0, day: 1)])
     let hourly = WidgetTimeline.moments(now: at(9, 41), events: events, hasWeather: true, calendar: utc)
     #expect(Array(hourly.prefix(4)) == [at(9, 41), at(10), at(10, 15), at(11)])
+    // Few enough for iOS to draw at once, however full the day.
+    let busy = (0..<40).map { event("e\($0)", at(10, $0), at(12, $0)) }
+    #expect(WidgetTimeline.moments(now: at(9, 41), events: busy, hasWeather: true, calendar: utc).count == 24)
 }
 
 @Test func widgetRefreshesMoreOftenNearRain() {
@@ -182,8 +185,10 @@ private func todoPlan(_ todos: [TodoEntry], rows: Double) -> [WidgetGroup<TodoEn
     }
     #expect(minutes(forecast(), at(9)) == 60)
     #expect(minutes(forecast(wet: 11...12), at(9)) == 30)
-    #expect(minutes(forecast(), at(23)) == 180)
+    #expect(minutes(forecast(fetchedAt: at(23)), at(23)) == 180)
     #expect(minutes(nil, at(9)) == 60)
+    // The last fetch didn't come in time.
+    #expect(minutes(forecast(fetchedAt: at(9)), at(10)) == 30)
 }
 
 // MARK: What the app hands over

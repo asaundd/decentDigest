@@ -135,19 +135,37 @@ extension WidgetContent {
 enum WidgetForecasts {
     private static var fetching: (place: WeatherPlace, task: Task<WeatherReport?, Never>)?
 
-    /// The last forecast while it is fresh, or a new one. When the fetch fails (offline, say), the last one stands.
+    /// The last forecast while it is fresh, or a new one. When the fetch fails or is slow, the last one
+    /// stands: iOS gives an update only so long, and one that never comes leaves the widget blank.
     static func current(_ settings: WidgetSettings, shared: UserDefaults, now: Date) async -> WeatherReport? {
         guard let place = settings.place else { return nil }
         if let report = settings.report, now.timeIntervalSince(report.fetchedAt) < WidgetTimeline.forecastReuse { return report }
-        if let fetching, fetching.place == place { return await fetching.task.value ?? settings.report }
-        let task = Task {
-            try? await WeatherKitSource().report(latitude: place.latitude, longitude: place.longitude, now: now)
+        let task: Task<WeatherReport?, Never>
+        if let fetching, fetching.place == place {
+            task = fetching.task
+        } else {
+            task = Task {
+                let fresh = try? await WeatherKitSource().report(latitude: place.latitude, longitude: place.longitude, now: now)
+                // Kept even when it comes too late for this update, for the next one.
+                if let fresh { SharedSettings.keep(fresh, for: place, in: shared) }
+                fetching = nil
+                return fresh
+            }
+            fetching = (place, task)
         }
-        fetching = (place, task)
-        let fresh = await task.value
-        fetching = nil
-        guard let fresh else { return settings.report }
-        SharedSettings.keep(fresh, for: place, in: shared)
-        return fresh
+        return await first(of: task, within: WidgetTimeline.forecastWait) ?? settings.report
+    }
+
+    /// The task's value, or nil once the wait is over. The task goes on.
+    private static func first(of task: Task<WeatherReport?, Never>, within wait: Duration) async -> WeatherReport? {
+        let (results, continuation) = AsyncStream<WeatherReport?>.makeStream()
+        Task { continuation.yield(await task.value) }
+        let timer = Task {
+            try? await Task.sleep(for: wait)
+            continuation.yield(nil)
+        }
+        defer { timer.cancel() }
+        for await result in results { return result }
+        return nil
     }
 }
