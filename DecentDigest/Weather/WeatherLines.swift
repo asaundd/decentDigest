@@ -53,11 +53,18 @@ struct WeatherLines: View {
             .padding(.top, 14)
             .accessibilityElement(children: .combine)
 
-            // The next two days, then anything notable later in the week.
+            if let strip = RainStrip(report, now: AppClock.now) {
+                RainStripView(strip: strip, thickness: 6, showsStrength: true, labelFont: .caption2)
+                    .padding(.top, 10)
+            }
+
+            // Alerts first, then the next two days, then anything notable later in the week.
             // In the same ink as the week's days under Show week.
-            Text([WeatherRules.changeLine(report, unit: unit), WeatherRules.weekLine(report, unit: unit)].compactMap { $0 }.joined(separator: " "))
+            Text(outlook(report, unit: unit))
                 .font(.subheadline)
                 .foregroundStyle(Theme.itemInk)
+                // An alert's name is a link in bold ink, not the links' gray blue.
+                .tint(Theme.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 8)
 
@@ -92,6 +99,14 @@ struct WeatherLines: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Any alert, its name in bold and opening Apple's page about it, then the forecast's own sentences.
+    private func outlook(_ report: WeatherReport, unit: TemperatureUnit) -> AttributedString {
+        let sentences = [WeatherRules.changeLine(report, unit: unit), WeatherRules.weekLine(report, unit: unit)]
+            .compactMap { $0 }.joined(separator: " ")
+        guard let alerts = report.alertLine(now: AppClock.now) else { return AttributedString(sentences) }
+        return AlertText.styled(alerts, linked: true) + AttributedString(sentences.isEmpty ? "" : " " + sentences)
     }
 
     /// One bullet per day: the day's name, then the condition and low to high, all regular weight.

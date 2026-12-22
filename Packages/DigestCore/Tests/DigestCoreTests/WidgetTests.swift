@@ -29,6 +29,10 @@ private func forecast(wet: ClosedRange<Int>? = nil, fetchedAt: Date = at(9, 41))
     return WeatherReport(fetchedAt: fetchedAt, temperature: 48, condition: "Cloudy", sky: .cloudy, today: day(0), hours: hours, days: (1...6).map(day))
 }
 
+private func alert(_ name: String, severity: Int, agency: String = "National Weather Service") -> WeatherAlertNotice {
+    WeatherAlertNotice(name: name, agency: agency, page: URL(string: "https://weatherkit.apple.com/alertDetails?id=1")!, severity: severity)
+}
+
 private func calendarPlan(_ events: [CalendarEntry], now: Date, rows: Double) -> [WidgetGroup<AgendaEvent>] {
     WidgetPlan.calendar(events, now: now, rows: rows, calendar: utc, locale: us)
 }
@@ -143,17 +147,24 @@ private func todoPlan(_ todos: [TodoEntry], rows: Double) -> [WidgetGroup<TodoEn
     #expect(forecast().asOf(at(9, day: 3), calendar: utc) == nil)
 }
 
-@Test func widgetSaysWhenRainStops() {
-    func line(_ report: WeatherReport, _ now: Date) -> String? {
-        WeatherRules.stopLine(report, now: now, calendar: utc, locale: us)
+@Test func lockScreenLeadsWithTheNextRain() {
+    func words(_ report: WeatherReport, _ now: Date) -> LockConditions {
+        LockConditions(report, now: now, unit: .fahrenheit, calendar: utc, locale: us)
     }
-    #expect(line(forecast(wet: 16...21), at(9, 41)) == "Rain until 10 pm.")
-    #expect(line(forecast(wet: 22...25), at(9, 41)) == "Rain until 2 am.")
-    // Dry, or starting only tomorrow.
-    #expect(line(forecast(), at(9, 41)) == nil)
-    #expect(line(forecast(wet: 26...30), at(9, 41)) == nil)
-    // Raining already: "Rain until 10 pm" is said beside the temperature.
-    #expect(line(forecast(wet: 9...21), at(9, 41)) == nil)
+    let rain = words(forecast(wet: 16...21), at(9, 41))
+    #expect(rain.title == "Rain 4 to 10 pm")
+    #expect(rain.detail == "Tomorrow and Wednesday look about the same.")
+    #expect(words(forecast(), at(9, 41)).title == "Cloudy")
+    // Rain after midnight waits for the evening.
+    #expect(words(forecast(wet: 25...28), at(12)).title == "Cloudy")
+    #expect(words(forecast(wet: 25...28), at(19)).title == "Rain 1 to 5 am")
+
+    var alerted = forecast(wet: 16...21)
+    alerted.alerts = [alert("Flood Watch", severity: 2), alert("Wind Advisory", severity: 1)]
+    let warning = words(alerted, at(9, 41))
+    #expect(warning.title == "Flood Watch +1")
+    #expect(warning.agency == "National Weather Service")
+    #expect(warning.detail == "Rain 4 to 10 pm")
 }
 
 // MARK: Updates
@@ -222,4 +233,47 @@ private func todoPlan(_ todos: [TodoEntry], rows: Double) -> [WidgetGroup<TodoEn
     }
     #expect(WidgetLink(URL(string: "https://example.com/event?at=1")!) == nil)
     #expect(WidgetLink(URL(string: "decentdigest://widget/todo")!) == nil)
+}
+
+@Test func alertLinksOpenOnlyApplePages() {
+    let page = URL(string: "https://weatherkit.apple.com/alertDetails/index.html?ids=a,b&lang=en-US")!
+    #expect(WidgetLink(WidgetLink.alert(page).url) == .alert(page))
+    #expect(WidgetLink(WidgetLink.alert(URL(string: "https://example.com/")!).url) == nil)
+    #expect(WidgetLink(WidgetLink.alert(URL(string: "https://notapple.com/")!).url) == nil)
+    #expect(WidgetLink(WidgetLink.alert(URL(string: "http://apple.com/")!).url) == nil)
+}
+
+@Test func alertsNameTheWorstFirst() {
+    var report = forecast()
+    #expect(report.alertLine(now: at(10)) == nil)
+    report.alerts = [alert("Wind Advisory", severity: 1), alert("Flood Watch", severity: 2), alert("Flood Watch", severity: 2)]
+    #expect(report.alertLine(now: at(10))?.text == "Flood Watch and Wind Advisory (National Weather Service).")
+    report.alerts?.append(alert("Heat Advisory", severity: 0))
+    #expect(report.alertLine(now: at(10))?.text == "Flood Watch, Wind Advisory, and 1 more (National Weather Service).")
+    report.alerts = [alert("Flood Watch", severity: 2), alert("Storm Warning", severity: 1, agency: "Another agency")]
+    #expect(report.alertLine(now: at(10))?.text == "Flood Watch and 1 more (National Weather Service).")
+    // An old forecast's alert may be over.
+    #expect(report.alertLine(now: at(14)) == nil)
+}
+
+@Test func rainStripCoversTheHoursAhead() {
+    func strip(_ report: WeatherReport, _ now: Date) -> RainStrip? { RainStrip(report, now: now, calendar: utc, locale: us) }
+    let rain = strip(forecast(wet: 16...21), at(11, 2))
+    #expect(rain?.hours.count == 12)
+    #expect(rain?.hours.compactMap(\.label) == ["Now", "2p", "5p", "8p"])
+    #expect(rain?.hours.filter { $0.level > .dry }.count == 6)
+    #expect(rain?.isAllWet == false)
+    #expect(strip(forecast(wet: 9...30), at(11))?.isAllWet == true)
+    #expect(strip(forecast(), at(11)) == nil)
+    // Late today: the strip reaches midnight. Tomorrow's rain waits until it is within 12 hours.
+    #expect(strip(forecast(wet: 20...22), at(6))?.hours.count == 18)
+    #expect(strip(forecast(wet: 30...32), at(11)) == nil)
+}
+
+@Test func heavierRainIsShadedDarker() {
+    #expect(RainLevel(sky: .cloudy, millimeters: 9) == .dry)
+    #expect(RainLevel(sky: .rain, millimeters: nil) == .light)
+    #expect(RainLevel(sky: .rain, millimeters: 4) == .moderate)
+    #expect(RainLevel(sky: .storm, millimeters: 9) == .heavy)
+    #expect(RainLevel(sky: .snow, millimeters: 3) == .heavy)
 }

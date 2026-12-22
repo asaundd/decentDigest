@@ -10,7 +10,7 @@ public struct WeatherKitSource: WeatherProvider {
 
     public func report(latitude: Double, longitude: Double, now: Date) async throws -> WeatherReport {
         let location = CLLocation(latitude: latitude, longitude: longitude)
-        let (current, hourly, daily) = try await WeatherService.shared.weather(for: location, including: .current, .hourly, .daily)
+        let (current, hourly, daily, alerts) = try await WeatherService.shared.weather(for: location, including: .current, .hourly, .daily, .alerts)
         let days = daily.forecast.map(Self.day)
         // The first forecast day is today where the place is.
         guard let today = days.first else { throw WeatherKitSourceError.noForecast }
@@ -22,7 +22,8 @@ public struct WeatherKitSource: WeatherProvider {
                     date: hour.date,
                     sky: Self.sky(hour.condition, precipitation: hour.precipitation, chance: hour.precipitationChance),
                     temperature: hour.temperature.converted(to: .fahrenheit).value,
-                    condition: WeatherRules.sentenceCase(hour.condition.description)
+                    condition: WeatherRules.sentenceCase(hour.condition.description),
+                    precipitation: hour.precipitationAmount.converted(to: .millimeters).value
                 )
             }
         return WeatherReport(
@@ -32,7 +33,8 @@ public struct WeatherKitSource: WeatherProvider {
             sky: Self.sky(current.condition, precipitation: .none, chance: 0),
             today: today,
             hours: hours,
-            days: Array(days.dropFirst())
+            days: Array(days.dropFirst()),
+            alerts: alerts?.map(Self.notice)
         )
     }
 
@@ -44,6 +46,17 @@ public struct WeatherKitSource: WeatherProvider {
             markDark: attribution.combinedMarkDarkURL,
             legalPage: attribution.legalPageURL
         )
+    }
+
+    private static func notice(_ alert: WeatherAlert) -> WeatherAlertNotice {
+        let severity = switch alert.severity {
+        case .extreme: 4
+        case .severe: 3
+        case .moderate: 2
+        case .minor: 1
+        default: 0
+        }
+        return WeatherAlertNotice(name: alert.summary, agency: alert.source, page: alert.detailsURL, severity: severity)
     }
 
     private static func day(_ day: DayWeather) -> WeatherDay {

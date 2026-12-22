@@ -35,7 +35,7 @@ To run the tests: `cd Packages/DigestCore && swift test`
 | Path | Contents |
 | --- | --- |
 | `DecentDigest/` | The app: screens, theme, and assets |
-| `DecentDigestWidget/` | The Home Screen widget |
+| `DecentDigestWidget/` | The Home Screen and Lock Screen widgets |
 | `Packages/DigestCore/` | Models and services, plus the starter feed library |
 | `design/app-icon/` | App icon sources |
 

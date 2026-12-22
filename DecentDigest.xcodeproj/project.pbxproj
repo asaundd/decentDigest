@@ -48,6 +48,7 @@
 		DD0000000000000000000203 /* Exceptions for "DecentDigest" folder in "DecentDigestWidgetExtension" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				Design/RainStripView.swift,
 				Design/Theme.swift,
 			);
 			target = DD0000000000000000000702 /* DecentDigestWidgetExtension */;

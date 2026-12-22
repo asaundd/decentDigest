@@ -40,12 +40,15 @@ public struct WeatherHour: Codable, Sendable, Hashable {
     public var temperature: Double?
     /// Sentence case.
     public var condition: String?
+    /// Rain, or the water in snow, in millimeters. Nil in a forecast cached by an earlier version.
+    public var precipitation: Double?
 
-    public init(date: Date, sky: Sky, temperature: Double? = nil, condition: String? = nil) {
+    public init(date: Date, sky: Sky, temperature: Double? = nil, condition: String? = nil, precipitation: Double? = nil) {
         self.date = date
         self.sky = sky
         self.temperature = temperature
         self.condition = condition
+        self.precipitation = precipitation
     }
 }
 
@@ -62,8 +65,10 @@ public struct WeatherReport: Codable, Sendable, Hashable {
     public var hours: [WeatherHour]
     /// The days after today, in order.
     public var days: [WeatherDay]
+    /// Alerts in effect. Nil when there are none, or in a forecast cached by an earlier version.
+    public var alerts: [WeatherAlertNotice]?
 
-    public init(fetchedAt: Date, temperature: Double, condition: String, sky: Sky, today: WeatherDay, hours: [WeatherHour], days: [WeatherDay]) {
+    public init(fetchedAt: Date, temperature: Double, condition: String, sky: Sky, today: WeatherDay, hours: [WeatherHour], days: [WeatherDay], alerts: [WeatherAlertNotice]? = nil) {
         self.fetchedAt = fetchedAt
         self.temperature = temperature
         self.condition = condition
@@ -71,6 +76,7 @@ public struct WeatherReport: Codable, Sendable, Hashable {
         self.today = today
         self.hours = hours
         self.days = days
+        self.alerts = alerts
     }
 }
 

@@ -8,6 +8,14 @@ public enum WidgetLink: Equatable, Sendable {
     /// One to-do in Reminders, by its identifier.
     case todo(String)
     case weather
+    /// Apple's page about a weather alert.
+    case alert(URL)
+
+    /// Apple's page about an alert when there is one, or Weather.
+    public static func weather(alert page: URL?) -> WidgetLink {
+        guard let page, isApplePage(page) else { return .weather }
+        return .alert(page)
+    }
 
     private static let scheme = "decentdigest"
     private static let host = "widget"
@@ -25,6 +33,9 @@ public enum WidgetLink: Equatable, Sendable {
             parts.queryItems = [URLQueryItem(name: "id", value: id)]
         case .weather:
             parts.path = "/weather"
+        case .alert(let page):
+            parts.path = "/alert"
+            parts.queryItems = [URLQueryItem(name: "page", value: page.absoluteString)]
         }
         return parts.url ?? URL(string: "\(Self.scheme)://\(Self.host)")!
     }
@@ -42,8 +53,17 @@ public enum WidgetLink: Equatable, Sendable {
             self = .todo(value)
         case "/weather":
             self = .weather
+        case "/alert":
+            // Anything can open this address, so only Apple's own pages are passed on.
+            guard let page = value.flatMap(URL.init(string:)), Self.isApplePage(page) else { return nil }
+            self = .alert(page)
         default:
             return nil
         }
+    }
+
+    private static func isApplePage(_ page: URL) -> Bool {
+        guard page.scheme == "https", let host = page.host()?.lowercased() else { return false }
+        return host == "apple.com" || host.hasSuffix(".apple.com")
     }
 }

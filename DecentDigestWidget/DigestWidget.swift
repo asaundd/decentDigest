@@ -7,6 +7,9 @@ import WidgetKit
 struct DecentDigestWidgets: WidgetBundle {
     var body: some Widget {
         DigestWidget()
+        LockTemperatureWidget()
+        LockHighLowWidget()
+        LockConditionsWidget()
     }
 }
 
@@ -122,16 +125,29 @@ extension WidgetContent {
             content.todos = await source.incompleteReminders()
                 .filter { !settings.excludedListIDs.contains($0.listID) }
         }
-        if settings.showsWeather, let place = settings.place {
-            content.report = settings.report
-            let age = settings.report.map { now.timeIntervalSince($0.fetchedAt) } ?? .infinity
-            // When the fetch fails (offline, say), the last forecast stands.
-            if age >= WidgetTimeline.forecastReuse,
-               let fresh = try? await WeatherKitSource().report(latitude: place.latitude, longitude: place.longitude, now: now) {
-                SharedSettings.keep(fresh, for: place, in: shared)
-                content.report = fresh
-            }
-        }
+        if settings.showsWeather { content.report = await WidgetForecasts.current(settings, shared: shared, now: now) }
         return content
+    }
+}
+
+/// The forecast every widget shares. iOS often updates them together, so one fetch serves them all.
+@MainActor
+enum WidgetForecasts {
+    private static var fetching: (place: WeatherPlace, task: Task<WeatherReport?, Never>)?
+
+    /// The last forecast while it is fresh, or a new one. When the fetch fails (offline, say), the last one stands.
+    static func current(_ settings: WidgetSettings, shared: UserDefaults, now: Date) async -> WeatherReport? {
+        guard let place = settings.place else { return nil }
+        if let report = settings.report, now.timeIntervalSince(report.fetchedAt) < WidgetTimeline.forecastReuse { return report }
+        if let fetching, fetching.place == place { return await fetching.task.value ?? settings.report }
+        let task = Task {
+            try? await WeatherKitSource().report(latitude: place.latitude, longitude: place.longitude, now: now)
+        }
+        fetching = (place, task)
+        let fresh = await task.value
+        fetching = nil
+        guard let fresh else { return settings.report }
+        SharedSettings.keep(fresh, for: place, in: shared)
+        return fresh
     }
 }

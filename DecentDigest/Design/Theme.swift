@@ -37,6 +37,11 @@ enum Theme {
     static let nowTint = Color(light: 0xE8E8EE, dark: 0x2A2C33)
     /// The widget's To do side, a shade off the page, so the two lists read apart without a line.
     static let widgetPanel = Color(light: 0xF0F0EB, dark: 0x262C2A)
+    // The rain strip: dry hours, then rain or snow, stronger where it is heavier.
+    static let stripDry = Color(light: 0xE0E3E3, dark: 0x2C3331)
+    static let stripLight = Color(light: 0xA9B7C6, dark: 0x5E7085)
+    static let stripModerate = Color(light: 0x778BA0, dark: 0x8BA0B7)
+    static let stripHeavy = Color(light: 0x4A5D73, dark: 0xB8C4D2)
     /// Faint, still bars that stand in for rows while a slow read finishes.
     static let placeholder = Color(light: 0xEDEDE9, dark: 0x232826)
     /// The small square buttons on the ribbon, a shade darker than the card.

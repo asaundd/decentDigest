@@ -19,12 +19,11 @@ public enum WeatherRules {
 
     // MARK: Today
 
-    /// Today in a few words: "Rain after 4 pm", "Rain until 2 pm", "Rain all day", or the condition now.
+    /// Today in a few words: "Rain 4 to 10 pm", "Rain after 4 pm" when it goes on into the night,
+    /// "Rain on and off after 4 pm", "Rain until 2 pm", "Rain all day", or the condition now.
     public static func todayPhrase(_ report: WeatherReport, now: Date, calendar: Calendar = .current, locale: Locale = .current) -> String {
-        let thisHour = calendar.dateInterval(of: .hour, for: now)?.start ?? now
-        let rest = report.hours.filter { hour in
-            hour.date >= thisHour && calendar.isDate(hour.date, inSameDayAs: now)
-        }
+        let ahead = hoursAhead(report, now: now, calendar: calendar)
+        let rest = ahead.prefix { calendar.isDate($0.date, inSameDayAs: now) }
         if report.sky.isWet || rest.first?.sky.isWet == true {
             let wetSky = report.sky.isWet ? report.sky : rest.first?.sky ?? report.sky
             if let dry = rest.first(where: { !$0.sky.isWet }) {
@@ -32,22 +31,42 @@ public enum WeatherRules {
             }
             return "\(word(for: wetSky)) all day"
         }
-        if let wet = rest.first(where: { $0.sky.isWet }) {
-            return "\(word(for: wet.sky)) after \(hour(wet.date, calendar: calendar, locale: locale))"
-        }
-        return report.condition
+        return spell(ahead, startingWithin: rest.count, calendar: calendar, locale: locale) ?? report.condition
     }
 
-    /// When today's rain or snow ends, for a day that is still dry: "Rain until 10 pm." Said after
-    /// "Rain after 4 pm" in the widget. Nil when it is wet now, stays dry, or doesn't stop in the hours known.
-    public static func stopLine(_ report: WeatherReport, now: Date, calendar: Calendar = .current, locale: Locale = .current) -> String? {
+    /// Tonight's rain or snow once the evening starts: "Rain 1 to 5 am", when it starts after midnight
+    /// and before 8. Nil earlier in the day, and when today still has some to come.
+    static func overnightPhrase(_ report: WeatherReport, now: Date, calendar: Calendar, locale: Locale) -> String? {
+        guard calendar.component(.hour, from: now) >= 18, !report.sky.isWet else { return nil }
+        let ahead = hoursAhead(report, now: now, calendar: calendar)
+        let tonight = ahead.prefix { calendar.isDate($0.date, inSameDayAs: now) || calendar.component(.hour, from: $0.date) < 8 }
+        guard !tonight.prefix(while: { calendar.isDate($0.date, inSameDayAs: now) }).contains(where: { $0.sky.isWet }) else { return nil }
+        return spell(ahead, startingWithin: tonight.count, calendar: calendar, locale: locale)
+    }
+
+    private static func hoursAhead(_ report: WeatherReport, now: Date, calendar: Calendar) -> [WeatherHour] {
         let thisHour = calendar.dateInterval(of: .hour, for: now)?.start ?? now
-        let rest = report.hours.filter { $0.date >= thisHour }
-        guard !report.sky.isWet, rest.first?.sky.isWet != true,
-              let wet = rest.firstIndex(where: { $0.sky.isWet }),
-              calendar.isDate(rest[wet].date, inSameDayAs: now),
-              let dry = rest[wet...].first(where: { !$0.sky.isWet }) else { return nil }
-        return "\(word(for: rest[wet].sky)) until \(hour(dry.date, calendar: calendar, locale: locale))."
+        return report.hours.filter { $0.date >= thisHour }
+    }
+
+    /// The next rain or snow, when it starts within the first `limit` hours: when it starts and stops.
+    private static func spell(_ ahead: [WeatherHour], startingWithin limit: Int, calendar: Calendar, locale: Locale) -> String? {
+        guard let start = ahead.prefix(limit).firstIndex(where: { $0.sky.isWet }) else { return nil }
+        let kind = word(for: ahead[start].sky)
+        let from = hour(ahead[start].date, calendar: calendar, locale: locale)
+        // Going past the hours known, or for so long that two times would be hard to follow.
+        guard let stop = ahead[start...].firstIndex(where: { !$0.sky.isWet }), stop - start <= 12 else {
+            return "\(kind) after \(from)"
+        }
+        if ahead.prefix(limit).dropFirst(stop).contains(where: { $0.sky.isWet }) {
+            return "\(kind) on and off after \(from)"
+        }
+        let to = hour(ahead[stop].date, calendar: calendar, locale: locale)
+        // "4 to 10 pm", but "10 am to 2 pm".
+        for half in [" am", " pm"] where from.hasSuffix(half) && to.hasSuffix(half) {
+            return "\(kind) \(from.dropLast(half.count)) to \(to)"
+        }
+        return "\(kind) \(from) to \(to)"
     }
 
     /// "High 61° · Low 46°".
@@ -350,6 +369,11 @@ public enum WeatherRules {
         var clock = String(time.dropLast())
         if clock.hasSuffix(":00") { clock.removeLast(3) }
         return "\(clock) \(last == "a" ? "am" : "pm")"
+    }
+
+    /// An hour under the rain strip: "2p", or "14" on a 24-hour clock.
+    static func hourMark(_ date: Date, calendar: Calendar, locale: Locale) -> String {
+        AgendaFormat.shortTime(date, calendar: calendar, locale: locale).replacingOccurrences(of: ":00", with: "")
     }
 
     /// A day's condition in a word or two, for the widget's narrow five-day columns.

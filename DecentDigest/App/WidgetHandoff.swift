@@ -31,6 +31,8 @@ enum WidgetHandoff {
             }
         case .weather:
             UIApplication.shared.open(WeatherApp.url)
+        case .alert(let page):
+            UIApplication.shared.open(page)
         case nil:
             break
         }

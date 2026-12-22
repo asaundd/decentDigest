@@ -78,9 +78,7 @@ private struct DigestWidgetContent: View {
     @ViewBuilder
     private var top: some View {
         if entry.content.showsWeather, let report = entry.content.report?.asOf(entry.date) {
-            Link(destination: WidgetLink.weather.url) {
-                weather(report, unit: .current())
-            }
+            weather(report, unit: .current())
         } else {
             // With no weather, the weekday opens the widget, as it does the digest.
             VStack(alignment: .leading, spacing: 2) {
@@ -95,51 +93,72 @@ private struct DigestWidgetContent: View {
     }
 
     private func weather(_ report: WeatherReport, unit: TemperatureUnit) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: 12) {
-                Text(unit.degrees(report.temperature))
-                    .font(.custom(Theme.serifFamily, size: 48, relativeTo: .largeTitle))
-                    .kerning(-1)
-                    .widgetAccentable()
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(WeatherRules.todayPhrase(report, now: entry.date))
-                        .font(.callout.weight(.medium))
-                    Text(WeatherRules.highLow(report.today, unit: unit))
-                        .font(.footnote)
-                        .monospacedDigit()
-                        .foregroundStyle(tone(Theme.secondary, 0.75))
+        let alerts = report.alertLine(now: entry.date)
+        return VStack(alignment: .leading, spacing: 0) {
+            Link(destination: WidgetLink.weather.url) {
+                HStack(alignment: .center, spacing: 12) {
+                    Text(unit.degrees(report.temperature))
+                        .font(.custom(Theme.serifFamily, size: 48, relativeTo: .largeTitle))
+                        .kerning(-1)
+                        .widgetAccentable()
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(WeatherRules.todayPhrase(report, now: entry.date))
+                            .font(.callout.weight(.medium))
+                        Text(WeatherRules.highLow(report.today, unit: unit))
+                            .font(.footnote)
+                            .monospacedDigit()
+                            .foregroundStyle(tone(Theme.secondary, 0.75))
+                    }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    Spacer(minLength: 0)
                 }
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                Spacer(minLength: 0)
+                .frame(height: 48)
             }
-            .frame(height: 48)
-            if let line = line(report, unit: unit) {
-                Text(line)
-                    .font(.footnote)
-                    .foregroundStyle(tone(Theme.itemInk))
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 6)
+            .accessibilityElement(children: .combine)
+            if let line = line(report, alerts: alerts, unit: unit) {
+                // With an alert, a tap goes to Apple's page about it.
+                Link(destination: WidgetLink.weather(alert: alerts?.named.first?.page).url) {
+                    Text(line)
+                        .font(.footnote)
+                        .foregroundStyle(tone(Theme.itemInk))
+                        .lineLimit(alerts == nil ? 2 : 3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.top, 6)
             }
-            if entry.showsFiveDays {
-                fiveDays(report.days, unit: unit)
-                    .padding(.top, 10)
+            Link(destination: WidgetLink.weather.url) {
+                VStack(alignment: .leading, spacing: 0) {
+                    if !isStale(report), let strip = RainStrip(report, now: entry.date), !strip.isAllWet {
+                        RainStripView(strip: strip, thickness: 4, showsStrength: false, labelFont: .system(size: 10), labelColor: tone(Theme.secondary, 0.75), isGlass: isGlass)
+                            .padding(.top, 9)
+                    }
+                    if entry.showsFiveDays {
+                        fiveDays(report.days, unit: unit)
+                            .padding(.top, 10)
+                    }
+                }
             }
+            .accessibilityElement(children: .combine)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
     }
 
-    /// When today's rain stops, then what changes over the next two days. When the forecast hasn't
-    /// been updated for a few hours, when it is from.
-    private func line(_ report: WeatherReport, unit: TemperatureUnit) -> String? {
-        // Entries are drawn up to a day ahead, so this shows only once updates have stopped coming.
-        if entry.date.timeIntervalSince(report.fetchedAt) > 6 * 3_600 {
-            return WeatherRules.offlineNote(fetchedAt: report.fetchedAt, now: entry.date) + "."
+    /// Entries are drawn up to a day ahead, so this is true only once updates have stopped coming.
+    private func isStale(_ report: WeatherReport) -> Bool {
+        entry.date.timeIntervalSince(report.fetchedAt) > 6 * 3_600
+    }
+
+    /// Any alert, then what changes over the next two days. When the forecast hasn't been updated for
+    /// a few hours, when it is from.
+    private func line(_ report: WeatherReport, alerts: AlertLine?, unit: TemperatureUnit) -> AttributedString? {
+        if isStale(report) {
+            return AttributedString(WeatherRules.offlineNote(fetchedAt: report.fetchedAt, now: entry.date) + ".")
         }
-        let sentences = [WeatherRules.stopLine(report, now: entry.date), WeatherRules.changeLine(report, unit: unit)].compactMap { $0 }
-        return sentences.isEmpty ? nil : sentences.joined(separator: " ")
+        let change = WeatherRules.changeLine(report, unit: unit)
+        guard let alerts else { return change.map { AttributedString($0) } }
+        return AlertText.styled(alerts, linked: false) + AttributedString(change.map { " " + $0 } ?? "")
     }
 
     private func fiveDays(_ days: [WeatherDay], unit: TemperatureUnit) -> some View {
