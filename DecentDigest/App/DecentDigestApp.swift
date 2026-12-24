@@ -15,6 +15,7 @@ struct DecentDigestApp: App {
     private let isDemo: Bool
     /// True when the saved data couldn't be opened: the app says so instead of showing an empty digest.
     private let storageFailed: Bool
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         #if DEBUG
@@ -80,6 +81,17 @@ struct DecentDigestApp: App {
         }
         .modelContainer(container)
         .environment(network)
+        .onChange(of: scenePhase) { _, phase in
+            // Demo mode's sample content never reaches the reader's widget.
+            guard phase == .background, !isDemo else { return }
+            WidgetHandoff.publish(hasPlace: weather.hasPlaceSource)
+        }
+        // A new forecast goes to the widget at once, not only on leaving the app: iOS doesn't count
+        // redraws asked for while the app is open.
+        .onChange(of: weather.report?.fetchedAt) { _, fetchedAt in
+            guard fetchedAt != nil, !weather.isSample, !isDemo else { return }
+            WidgetHandoff.publish(hasPlace: weather.hasPlaceSource)
+        }
     }
 
     private var digest: some View {
@@ -88,6 +100,7 @@ struct DecentDigestApp: App {
             guard !isDemo else { return }
             await refresher.refresh(force: force, only: kind)
         })
+        .onOpenURL { WidgetHandoff.open($0) }
     }
 }
 
