@@ -182,12 +182,12 @@ private struct LockNothing: View {
 }
 
 private extension View {
-    /// Light words on a dark plate. The Lock Screen turns the plate into a dark blur of the photo behind
+    /// Light words on a black plate. The Lock Screen turns the plate into a dark blur of the photo behind
     /// it, so the words stay readable on a pale or busy one.
     func lockWidget(shape: some Shape, link: WidgetLink = .weather) -> some View {
         frame(maxWidth: .infinity, maxHeight: .infinity)
             .foregroundStyle(.white)
-            .background { shape.fill(Color(white: 0.12)) }
+            .background { shape.fill(.black) }
             .widgetURL(link.url)
             .containerBackground(.clear, for: .widget)
     }
