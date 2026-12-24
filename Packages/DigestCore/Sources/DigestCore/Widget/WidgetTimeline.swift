@@ -12,6 +12,8 @@ public enum WidgetTimeline {
     static let mostMoments = 24
     /// How long an update waits for a new forecast before it draws the last one.
     public static let forecastWait: Duration = .seconds(4)
+    /// How long updates share one fetch before it counts as stuck and a new one starts.
+    public static let fetchLimit: TimeInterval = 60
 
     /// A forecast younger than this is used as it is: under an hour, or under half an hour with rain,
     /// snow or storms here or close. Forecasts count toward WeatherKit's quota.

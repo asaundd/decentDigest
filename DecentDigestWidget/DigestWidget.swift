@@ -133,7 +133,7 @@ extension WidgetContent {
 /// The forecast every widget shares. iOS often updates them together, so one fetch serves them all.
 @MainActor
 enum WidgetForecasts {
-    private static var fetching: (place: WeatherPlace, task: Task<WeatherReport?, Never>)?
+    private static var fetching: (place: WeatherPlace, started: Date, task: Task<WeatherReport?, Never>)?
 
     /// The last forecast while it is fresh, or a new one. When the fetch fails or is slow, the last one
     /// stands: iOS gives an update only so long, and one that never comes leaves the widget blank.
@@ -141,17 +141,18 @@ enum WidgetForecasts {
         guard let place = settings.place else { return nil }
         if let report = settings.report, now.timeIntervalSince(report.fetchedAt) < WidgetTimeline.forecastReuse(report, now: now) { return report }
         let task: Task<WeatherReport?, Never>
-        if let fetching, fetching.place == place {
+        // A fetch that never came back is given up on, so it can't hold every later update to the old forecast.
+        if let fetching, fetching.place == place, now.timeIntervalSince(fetching.started) < WidgetTimeline.fetchLimit {
             task = fetching.task
         } else {
             task = Task {
                 let fresh = try? await WeatherKitSource().report(latitude: place.latitude, longitude: place.longitude, now: now)
                 // Kept even when it comes too late for this update, for the next one.
                 if let fresh { SharedSettings.keep(fresh, for: place, in: shared) }
-                fetching = nil
+                if fetching?.started == now { fetching = nil }
                 return fresh
             }
-            fetching = (place, task)
+            fetching = (place, now, task)
         }
         return await first(of: task, within: WidgetTimeline.forecastWait) ?? settings.report
     }
