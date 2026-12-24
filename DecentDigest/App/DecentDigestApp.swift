@@ -86,6 +86,12 @@ struct DecentDigestApp: App {
             guard phase == .background, !isDemo else { return }
             WidgetHandoff.publish(hasPlace: weather.hasPlaceSource)
         }
+        // A new forecast goes to the widget at once, not only on leaving the app: iOS doesn't count
+        // redraws asked for while the app is open.
+        .onChange(of: weather.report?.fetchedAt) { _, fetchedAt in
+            guard fetchedAt != nil, !weather.isSample, !isDemo else { return }
+            WidgetHandoff.publish(hasPlace: weather.hasPlaceSource)
+        }
     }
 
     private var digest: some View {
