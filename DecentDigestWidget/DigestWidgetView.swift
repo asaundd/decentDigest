@@ -40,6 +40,8 @@ private struct DigestWidgetContent: View {
     private static let columnGap: CGFloat = 20
     /// Between the short rule and what is above and below it.
     private static let ruleGap: CGFloat = 12
+    /// How far a list's items sit in from its heading and group names.
+    private static let itemIndent: CGFloat = 6
 
     /// Clear or tinted: iOS drops every color and keeps only how see-through each part is.
     private var isGlass: Bool { renderingMode != .fullColor }
@@ -253,7 +255,7 @@ private struct DigestWidgetContent: View {
                     .accessibilityAddTraits(.isHeader)
                     .layoutValue(key: OneLineHeight.self, value: heading + Self.ruleGap)
                 if let note = column.note {
-                    link(section, quiet(note))
+                    link(section, quiet(note).padding(.leading, Self.itemIndent))
                         .layoutValue(key: OneLineHeight.self, value: line)
                 }
                 ForEach(column.rows) { one in
@@ -265,10 +267,10 @@ private struct DigestWidgetContent: View {
                             .frame(minHeight: height, maxHeight: height, alignment: .top))
                             .accessibilityAddTraits(.isHeader)
                             .layoutValue(key: OneLineHeight.self, value: height + above)
-                        link(destination, label)
+                        link(destination, label.padding(.leading, Self.itemIndent))
                             .layoutValue(key: OneLineHeight.self, value: line)
                     } else {
-                        link(destination, above: above, label)
+                        link(destination, above: above, label.padding(.leading, Self.itemIndent))
                             .layoutValue(key: OneLineHeight.self, value: line + above)
                     }
                 }
@@ -354,7 +356,9 @@ private struct DigestWidgetContent: View {
                 shape.fill(Theme.nowTint)
             }
         }
-        .padding(.horizontal, -7)
+        // Starts level with the headings.
+        .padding(.leading, -Self.itemIndent)
+        .padding(.trailing, -7)
         .padding(.vertical, -1)
     }
 }
