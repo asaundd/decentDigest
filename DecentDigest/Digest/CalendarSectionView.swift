@@ -18,7 +18,7 @@ struct CalendarSectionView: View {
         VStack(alignment: .leading, spacing: Theme.titleToFirstItem - DayHeader.firstTopPadding) {
             // Calendar ↗ sits on the footer line.
             SectionHeader(title: DigestSection.calendar.title)
-                .arrivalSpot(arrival?.link == .calendar || (arrivingID != nil && arrivingEvent == nil))
+                .arrivalTitle(arrival?.link == .calendar || arrivingID != nil)
 
             // The digest shows this section only once Calendar access is on.
             if model.calendarAccess == .granted, !model.hasLoaded {
@@ -81,7 +81,7 @@ struct CalendarSectionView: View {
                         open: { openURL(AgendaLinks.calendar(at: event.entry.start)) },
                         directions: directionsAction(for: event.entry)
                     )
-                    .arrivalSpot(event.id == arrivingID, room: 120)
+                    .arrivalRow(event.id == arrivingID)
                 }
                 if showsDayMore, group.hiddenCount > 0 {
                     MoreLine(count: group.hiddenCount, noun: "event", leading: EventRow.timeWidth + EventRow.timeGap) {

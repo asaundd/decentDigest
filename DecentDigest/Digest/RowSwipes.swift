@@ -61,6 +61,15 @@ final class ScrollHold {
     var topInset: CGFloat = 0
     /// Set by the digest: scrolls the page by this many points (negative is up).
     var scrollBy: ((CGFloat) -> Void)?
+    /// Set by the digest: adds this much empty space at the foot of the page.
+    var onMakeRoom: ((CGFloat) -> Void)?
+    /// Where the page's visible part starts and ends on screen, last seen.
+    var visibleTop: CGFloat = 0
+    var visibleBottom: CGFloat = .infinity
+    /// When the reader last put a finger on the page.
+    var touchedAt = Date.distantPast
+    /// The bottom on screen of the row a tap on a widget opened, while that tap is being answered.
+    var arrivingRowBottom: CGFloat?
 
     /// After Show less, brings a list's title back on screen when it has scrolled off the top.
     /// - Parameter titleTop: the title's top, in the page's visible frame, before the list folded.
@@ -70,14 +79,22 @@ final class ScrollHold {
         scrollBy?(titleTop - wanted)
     }
 
-    /// Brings a row or title reached from the widget near the top of the page, with what comes just
-    /// before it in view, and no further than the page goes.
-    /// - Parameter top: its top, in the page's visible frame.
-    func bringUp(top: CGFloat, below room: CGFloat) {
-        let wanted = top - topInset - room
-        let delta = max(min(wanted, max(0, -overhang)), -(offset + topInset))
-        guard abs(delta) > 1 else { return }
-        scrollBy?(delta)
+    /// How far to scroll so a title reached from a widget sits at the top of the screen, or further when
+    /// the row it leads to would still be below the bottom.
+    /// - Parameter top: the title's top on screen.
+    func distanceToTop(ofTitle top: CGFloat) -> CGFloat {
+        let toTitle = top - visibleTop - 12
+        guard let arrivingRowBottom else { return toTitle }
+        return max(toTitle, arrivingRowBottom - visibleBottom + 12)
+    }
+
+    /// Adds just enough empty space at the foot of the page to scroll this far down. False when the page
+    /// is already long enough.
+    func makeRoom(toScroll distance: CGFloat) -> Bool {
+        let missing = distance + overhang
+        guard distance > 0, missing > 0 else { return false }
+        onMakeRoom?(missing.rounded(.up))
+        return true
     }
 
     func hold() {

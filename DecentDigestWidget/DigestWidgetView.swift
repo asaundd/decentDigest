@@ -38,6 +38,8 @@ private struct DigestWidgetContent: View {
 
     private static let margin: CGFloat = 20
     private static let columnGap: CGFloat = 20
+    /// Between the short rule and what is above and below it.
+    private static let ruleGap: CGFloat = 12
 
     /// Clear or tinted: iOS drops every color and keeps only how see-through each part is.
     private var isGlass: Bool { renderingMode != .fullColor }
@@ -45,12 +47,16 @@ private struct DigestWidgetContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if entry.content.isSetUp {
-                top
-                Rectangle()
-                    .fill(tone(Theme.ink))
-                    .frame(width: 40, height: 1)
-                    .padding(.vertical, 12)
-                    .accessibilityHidden(true)
+                Group {
+                    top
+                    Rectangle()
+                        .fill(tone(Theme.ink))
+                        .frame(width: 40, height: 1)
+                        .padding(.top, Self.ruleGap)
+                        .accessibilityHidden(true)
+                }
+                .padding(.horizontal, Self.margin)
+                // The columns reach the widget's edges, so a tap on their blank space is theirs too.
                 GeometryReader { space in
                     lists(height: space.size.height)
                 }
@@ -58,11 +64,14 @@ private struct DigestWidgetContent: View {
                 Text("Open Decent digest to fill in this widget.")
                     .font(.subheadline)
                     .foregroundStyle(tone(Theme.secondary, 0.75))
+                    .padding(.horizontal, Self.margin)
             }
         }
         .foregroundStyle(tone(Theme.ink))
-        .padding(Self.margin)
+        .padding(.top, Self.margin)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // Blank space outside the columns is around the weather.
+        .widgetURL(entry.content.isSetUp && entry.content.showsWeather ? WidgetLink.weather.url : nil)
     }
 
     /// A color from the page, or on glass, white at the given strength.
@@ -183,63 +192,76 @@ private struct DigestWidgetContent: View {
 
     private func lists(height: CGFloat) -> some View {
         // The foot of each column has its own room, so a count never costs a row.
-        let lines = (height - footerHeight) / line
+        let lines = (height - Self.ruleGap - footerHeight - Self.margin) / line
         let events = entry.content.events
-        return HStack(alignment: .top, spacing: Self.columnGap) {
+        let todos = entry.content.todos
+        let inner = Self.columnGap / 2
+        return HStack(alignment: .top, spacing: 0) {
             if let events {
-                column(WidgetPlan.calendar(events, now: entry.date, lines: lines), section: .calendar) { eventRow($0) }
+                column(WidgetPlan.calendar(events, now: entry.date, lines: lines), section: .calendar, leading: Self.margin, trailing: todos == nil ? Self.margin : inner) { eventRow($0) }
             }
-            if let todos = entry.content.todos {
+            if let todos {
                 let span = WidgetPlan.span(events ?? [], now: entry.date)
-                column(WidgetPlan.todos(todos, now: entry.date, span: span, lines: lines), section: .todos) { row in
-                    Link(destination: WidgetLink.todo(row.id).url) { item(row.entry.title, label: row.label) }
+                column(WidgetPlan.todos(todos, now: entry.date, span: span, lines: lines), section: .todos, leading: events == nil ? Self.margin : inner, trailing: Self.margin) { row in
+                    (WidgetLink.todo(row.id), item(row.entry.title, label: row.label))
                 }
             }
-            if events == nil, entry.content.todos == nil {
+            if events == nil, todos == nil {
                 Text("Turn on Calendar or To do in Decent digest’s Settings to see them here.")
                     .font(.footnote)
                     .foregroundStyle(tone(Theme.secondary, 0.75))
+                    .padding(.horizontal, Self.margin)
+                    .padding(.top, Self.ruleGap)
             }
         }
     }
 
     private var footerHeight: CGFloat { line + 4 }
 
-    /// The rows that fit, and at the foot what doesn't. A tap on a heading or the foot opens the section.
-    private func column<Entry: Sendable & Identifiable>(_ column: WidgetColumn<Entry>, section: WidgetLink, @ViewBuilder row: @escaping (WidgetRow<Entry>) -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+    /// The rows that fit, and at the foot what doesn't. A tap on a row opens it; a tap anywhere else in
+    /// the column, blank space included, opens the section. Margins and gaps are therefore inside the links.
+    private func column<Entry: Sendable & Identifiable>(_ column: WidgetColumn<Entry>, section: WidgetLink, leading: CGFloat, trailing: CGFloat, row: @escaping (WidgetRow<Entry>) -> (WidgetLink, some View)) -> some View {
+        func link(_ link: WidgetLink, above: CGFloat = 0, below: CGFloat = 0, _ label: some View) -> some View {
+            Link(destination: link.url) {
+                label
+                    .padding(.top, above)
+                    .padding(.bottom, below)
+                    .padding(.leading, leading)
+                    .padding(.trailing, trailing)
+                    .contentShape(Rectangle())
+            }
+        }
+        return VStack(alignment: .leading, spacing: 0) {
             FittingRows {
                 ForEach(Array(column.groups.enumerated()), id: \.element.id) { index, group in
-                    let above = index == 0 ? 0 : line * WidgetPlan.gap
-                    Link(destination: section.url) {
-                        // Two sizes in all: headings and titles share one, labels and counts the other.
-                        Text(group.title)
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
-                            .widgetAccentable()
-                            .frame(maxWidth: .infinity, minHeight: line, maxHeight: line, alignment: .leading)
-                    }
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.top, above)
-                    .layoutValue(key: OneLineHeight.self, value: line + above)
+                    let above = index == 0 ? Self.ruleGap : line * WidgetPlan.gap
+                    // Two sizes in all: headings and titles share one, labels and counts the other.
+                    link(section, above: above, Text(group.title)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .widgetAccentable()
+                        .frame(maxWidth: .infinity, minHeight: line, maxHeight: line, alignment: .leading))
+                        .accessibilityAddTraits(.isHeader)
+                        .layoutValue(key: OneLineHeight.self, value: line + above)
                     if let note = group.note {
-                        quiet(note)
+                        link(section, quiet(note))
                             .layoutValue(key: OneLineHeight.self, value: line)
                     }
                     ForEach(Array(group.rows.enumerated()), id: \.element.id) { place, one in
                         let above = place == 0 ? 0 : line * WidgetPlan.gap
-                        row(one)
-                            .padding(.top, above)
+                        let (destination, label) = row(one)
+                        link(destination, above: above, label)
                             .layoutValue(key: OneLineHeight.self, value: line * (1 + (one.label == nil ? 0 : WidgetPlan.labelHeight)) + above)
                     }
                 }
             }
-            .frame(maxHeight: .infinity, alignment: .top)
-            Link(destination: section.url) {
-                quiet(column.footer ?? "")
-                    .frame(height: footerHeight, alignment: .bottom)
-            }
-            .accessibilityHidden(column.footer == nil)
+            // Takes the height its rows need first; the blank space below gets the rest.
+            .layoutPriority(1)
+            link(section, Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity))
+                .accessibilityHidden(true)
+            link(section, below: Self.margin, quiet(column.footer ?? "")
+                .frame(height: footerHeight, alignment: .bottom))
+                .accessibilityHidden(column.footer == nil)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -253,13 +275,12 @@ private struct DigestWidgetContent: View {
             .frame(maxWidth: .infinity, minHeight: line, alignment: .leading)
     }
 
-    private func eventRow(_ row: WidgetRow<AgendaEvent>) -> some View {
+    private func eventRow(_ row: WidgetRow<AgendaEvent>) -> (WidgetLink, some View) {
         let isNow = CalendarAgenda.timing(of: row.entry, now: entry.date) == .now
-        return Link(destination: WidgetLink.event(row.id).url) {
-            item(row.entry.entry.title, label: row.label)
-                .background { if isNow { nowMark } }
-        }
-        .accessibilityValue(isNow ? "Happening now" : "")
+        let label = item(row.entry.entry.title, label: row.label)
+            .background { if isNow { nowMark } }
+            .accessibilityValue(isNow ? "Happening now" : "")
+        return (.event(row.id), label)
     }
 
     /// A title, on two lines when there is room, over its small gray label.

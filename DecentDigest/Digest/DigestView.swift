@@ -120,6 +120,7 @@ struct DigestView: View {
             // on its own: at the foot of the page, trimming it while still would snap the page down.
             .onScrollPhaseChange { _, phase in
                 scrollHold.isScrolling = phase.isScrolling
+                if phase == .tracking || phase == .interacting { scrollHold.touchedAt = .now }
                 if phase.isScrolling { trimSlack() }
             }
             .scrollPosition($scrollPosition)
@@ -127,6 +128,7 @@ struct DigestView: View {
             .environment(\.widgetArrival, arrival)
             .onAppear {
                 scrollHold.onHold = { holdPlace() }
+                scrollHold.onMakeRoom = { holdPlace(room: $0) }
                 scrollHold.scrollBy = { delta in
                     withAnimation(.easeInOut(duration: 0.25)) {
                         scrollPosition.scrollTo(y: scrollHold.offset + delta)
@@ -144,10 +146,12 @@ struct DigestView: View {
                 LinearGradient(colors: [Theme.pageTintTop, Theme.pageTintBottom], startPoint: .top, endPoint: .bottom)
                     .ignoresSafeArea()
             )
-            .onGeometryChange(for: CGFloat.self) { proxy in
-                proxy.frame(in: .global).maxY
-            } action: { bottom in
-                listBottom = bottom
+            .onGeometryChange(for: CGRect.self) { proxy in
+                proxy.frame(in: .global)
+            } action: { frame in
+                listBottom = frame.maxY
+                scrollHold.visibleTop = frame.minY
+                scrollHold.visibleBottom = frame.maxY
             }
         }
         // Settings: the round logo button, pinned at the top right while the page scrolls under it.
@@ -313,11 +317,11 @@ struct DigestView: View {
     /// How far the page has to move one way before the Settings button follows.
     private static let buttonHideRun: CGFloat = 40
 
-    private func holdPlace() {
+    private func holdPlace(room: CGFloat = 2_000) {
         scrollHold.holdsUntil = .now.addingTimeInterval(0.6)
         // Never animated, even when the row's own change is, so the space is there before the row
         // gets shorter.
-        setSlack(bottomSlack + 2_000)
+        setSlack(bottomSlack + room)
     }
 
     /// Cuts the held space down to what shows on screen. Only while the reader scrolls: the cut is
@@ -343,7 +347,7 @@ struct DigestView: View {
         }
     }
 
-    /// A tap on a widget: closes whatever covers the page, then opens the item and brings it into view.
+    /// A tap on a widget: closes whatever covers the page, then opens the item and brings its section to the top.
     private func arrive(at link: WidgetLink) async {
         // Setup comes first.
         guard preferences.hasFinishedSetup, !showsSetup else { return }
@@ -351,6 +355,7 @@ struct DigestView: View {
         showsSettings = false
         showsWeatherSettings = false
         arrival = nil
+        scrollHold.arrivingRowBottom = nil
         // The page as it is now, once the launch or the return from another app has settled: opening
         // fresh would close the item again.
         await reloadAgenda()
@@ -362,9 +367,9 @@ struct DigestView: View {
         if link == .weather {
             withAnimation(.easeInOut(duration: 0.25)) { scrollPosition.scrollTo(edge: .top) }
         }
-        // Answered: from here the page is the reader's again.
+        // Answered: from here the page is the reader's again. Long enough for a new forecast to land.
         let answered = arrival
-        try? await Task.sleep(for: .seconds(1))
+        try? await Task.sleep(for: .seconds(2.5))
         if arrival == answered { arrival = nil }
     }
 

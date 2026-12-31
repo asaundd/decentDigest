@@ -20,7 +20,7 @@ struct TodosSectionView: View {
         VStack(alignment: .leading, spacing: 0) {
             // Reminders ↗ sits on the footer line.
             SectionHeader(title: DigestSection.todos.title)
-                .arrivalSpot(arrival?.link == .todos || (arrivingID != nil && arrivingTodo == nil))
+                .arrivalTitle(arrival?.link == .todos || arrivingID != nil)
                 .padding(.bottom, Theme.titleToFirstItem - DayHeader.firstTopPadding)
                 .digestRow()
 
@@ -146,7 +146,7 @@ struct TodosSectionView: View {
         )
         // Rows are full width so a swipe can draw its label at the page's edge.
         .padding(.horizontal, Theme.margin)
-        .arrivalSpot(todo.id == arrivingID, room: 120)
+        .arrivalRow(todo.id == arrivingID)
         .id(todo.id)
         // A to-do that leaves is gone at once; one that joins fades in after the slide.
         .transition(HeadlineMotion.transition)
