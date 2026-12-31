@@ -77,7 +77,9 @@ private func ids(_ column: WidgetColumn<AgendaEvent>) -> [String] { column.rows.
     #expect(ids(both) == ["holiday", "trip", "dentist"])
     #expect(both.times == [nil, nil, "9:00a"])
     #expect(both.sections == [nil, "Tomorrow", nil])
-    #expect(both.rows.map(\.above) == [0, WidgetPlan.sectionGap, WidgetPlan.gap])
+    #expect(both.rows.map(\.above) == [0, WidgetPlan.firstSectionGap, WidgetPlan.gap])
+    // Only what is under a label is set in.
+    #expect(both.rows.map(\.isUnderLabel) == [false, true, true])
     #expect(both.aside == nil)
     #expect(both.footer == nil)
     // With nothing of today above them, a note says so.
@@ -121,14 +123,16 @@ private func ids(_ column: WidgetColumn<AgendaEvent>) -> [String] { column.rows.
 
 @Test func anytimeTakesOnlyTheRoomLeft() {
     let someday = (1...4).map { todo("s\($0)") }
-    // The heading takes 1.6 lines, today's 1, the first undated one 2.45 with its label, the next 1.17.
-    let some = todoPlan([todo("today", day: 0)] + someday, lines: 6.3)
+    // The heading takes 1.6 lines, today's 1, the first undated one 2.7 with its label, the next 1.17.
+    let some = todoPlan([todo("today", day: 0)] + someday, lines: 6.5)
     #expect(ids(some) == ["today", "s1", "s2"])
     #expect(some.footer == "2 more anytime")
     // Tomorrow's come first.
     let meds = TodoEntry(id: "meds", title: "meds", listName: "", due: at(19, day: 1), dueIncludesTime: true)
-    let ahead = todoPlan(someday + [meds, todo("next", day: 1), todo("today", day: 0)], span: .todayAndTomorrow)
+    let ahead = todoPlan(someday + [meds, todo("next", day: 1), todo("today", day: 0)], span: .todayAndTomorrow, lines: 10.2)
     #expect(ahead.sections == [nil, "Tomorrow", nil, "Anytime", nil])
+    // The first label has more space above it than later ones.
+    #expect(ahead.rows.map(\.above) == [0, WidgetPlan.firstSectionGap, WidgetPlan.gap, WidgetPlan.sectionGap, WidgetPlan.gap])
     #expect(ahead.times == [nil, nil, "7:00p", nil, nil])
     // Never while something with a date is left out.
     let full = todoPlan((1...5).map { todo("t\($0)", day: 0) } + someday, lines: 5)
@@ -158,16 +162,16 @@ private func ids(_ column: WidgetColumn<AgendaEvent>) -> [String] { column.rows.
 @Test func pastDueLeavesRoomForToday() {
     let old = (1...5).map { todo("old\($0)", day: -$0) }
     // Everything fits.
-    #expect(ids(todoPlan(old + [todo("today", day: 0)], lines: 9.8)).count == 6)
+    #expect(ids(todoPlan(old + [todo("today", day: 0)], lines: 10)).count == 6)
     // Five rows' room: the last past due one gives way.
-    let tight = todoPlan(old + [todo("today", day: 0)], lines: 8.6)
+    let tight = todoPlan(old + [todo("today", day: 0)], lines: 8.9)
     #expect(ids(tight).last == "today")
     #expect(ids(tight).count == 5)
     #expect(tight.footer == "1 more to do")
     // The count beside the heading is all of them.
     #expect(tight.aside == "5 past due")
     // Many of each: two past due, then today's as far as they fit.
-    let busy = todoPlan(old + (1...6).map { todo("t\($0)", day: 0) }, lines: 7.6)
+    let busy = todoPlan(old + (1...6).map { todo("t\($0)", day: 0) }, lines: 7.7)
     #expect(ids(busy).prefix(3) == ["old5", "old4", "t1"])
     #expect(busy.footer == "\(11 - ids(busy).count) more to do")
 }

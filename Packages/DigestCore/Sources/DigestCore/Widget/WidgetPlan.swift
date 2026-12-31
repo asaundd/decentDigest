@@ -9,6 +9,8 @@ public struct WidgetRow<Entry: Sendable & Identifiable>: Sendable, Identifiable 
     var group: String
     /// The label on a thin line above it, when it starts a group further down the list.
     public internal(set) var section: String?
+    /// Listed under a label, not straight under the column's heading.
+    public internal(set) var isUnderLabel = false
     /// The space above it, or above its label, in lines.
     public internal(set) var above: Double = 0
 
@@ -46,6 +48,8 @@ public enum WidgetPlan {
     static let gap = 0.17
     /// The space above a group's label.
     static let sectionGap = 0.45
+    /// The space above the first label, which closes the rows under the heading.
+    static let firstSectionGap = 0.7
     /// When today's to-dos don't all fit, past due ones take at most this many rows.
     static let mostPastDue = 2
 
@@ -145,7 +149,9 @@ public enum WidgetPlan {
             if !fitted.isEmpty || note != nil {
                 let startsGroup = fitted.last?.group != row.group
                 row.section = startsGroup ? row.group : nil
-                row.above = startsGroup ? sectionGap : gap
+                let isLabeled = fitted.last?.isUnderLabel ?? false
+                row.isUnderLabel = startsGroup || isLabeled
+                row.above = !startsGroup ? gap : isLabeled ? sectionGap : firstSectionGap
             }
             left -= row.above + (row.section == nil ? 0 : sectionHeight) + 1
             // A hair of slack, so rounding never drops a row that fits.
