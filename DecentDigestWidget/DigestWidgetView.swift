@@ -305,14 +305,14 @@ private struct DigestWidgetContent: View {
             .foregroundStyle(tone(Theme.secondary, 0.75))
     }
 
-    /// Between groups: the next one's name, in slate so it isn't taken for a time, then a thin line to
+    /// Between groups: the next one's name, in ink so it isn't taken for a time, then a thin line to
     /// the column's edge.
     private func groupLabel(_ name: String) -> some View {
         HStack(spacing: 6) {
             Text(name)
                 .font(.caption2.weight(.semibold))
                 .lineLimit(1)
-                .foregroundStyle(tone(Theme.accent))
+                .foregroundStyle(tone(Theme.ink))
             Rectangle()
                 .fill(tone(Theme.rule, 0.3))
                 .frame(height: 1)
