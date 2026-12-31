@@ -169,6 +169,20 @@ private func week(_ today: WeatherDay, _ days: [(Double, Sky)]) -> String? {
     #expect(WeatherRules.todayPhrase(r, now: at(9), calendar: utc, locale: us) == "Rain after 4 pm")
 }
 
+@Test func todaySaysWhenLaterRainStartsAndStops() {
+    func phrase(_ wet: Set<Int>) -> String {
+        let hours = (0..<48).map { WeatherHour(date: at($0), sky: wet.contains($0) ? .rain : .cloudy) }
+        return WeatherRules.todayPhrase(report(day(0, 61, 46, .rain), [], hours: hours), now: at(9), calendar: utc, locale: us)
+    }
+    #expect(phrase(Set(16...21)) == "Rain 4 to 10 pm")
+    #expect(phrase(Set(10...13)) == "Rain 10 am to 2 pm")
+    #expect(phrase(Set(22...25)) == "Rain 10 pm to 2 am")
+    #expect(phrase(Set(16...40)) == "Rain after 4 pm")
+    #expect(phrase([11, 12, 17, 18]) == "Rain on and off after 11 am")
+    // Tomorrow's rain is left to the line below.
+    #expect(phrase(Set(26...30)) == "Cloudy")
+}
+
 @Test func todaySaysWhenRainStops() {
     let hours = (0..<24).map { WeatherHour(date: at($0), sky: $0 < 14 ? .rain : .cloudy) }
     let r = report(day(0, 61, 46, .rain), [], now: .rain, condition: "Rain", hours: hours)

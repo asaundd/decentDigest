@@ -66,6 +66,8 @@ struct DigestView: View {
     @State private var leftAt: Date?
     /// Bumped to open the page fresh after a long time away: every section starts over, cards closed.
     @State private var pageEdition = 0
+    /// The tap on a widget being answered, if any.
+    @State private var arrival: WidgetArrival?
     /// Back sooner than this, the page is just as it was left, and new items wait for a pull to
     /// refresh. Away longer, it opens fresh, at the top, with new items in place.
     private static let freshAfter: TimeInterval = 30 * 60
@@ -118,12 +120,15 @@ struct DigestView: View {
             // on its own: at the foot of the page, trimming it while still would snap the page down.
             .onScrollPhaseChange { _, phase in
                 scrollHold.isScrolling = phase.isScrolling
+                if phase == .tracking || phase == .interacting { scrollHold.touchedAt = .now }
                 if phase.isScrolling { trimSlack() }
             }
             .scrollPosition($scrollPosition)
             .environment(\.scrollHold, scrollHold)
+            .environment(\.widgetArrival, arrival)
             .onAppear {
                 scrollHold.onHold = { holdPlace() }
+                scrollHold.onMakeRoom = { holdPlace(room: $0) }
                 scrollHold.scrollBy = { delta in
                     withAnimation(.easeInOut(duration: 0.25)) {
                         scrollPosition.scrollTo(y: scrollHold.offset + delta)
@@ -141,10 +146,12 @@ struct DigestView: View {
                 LinearGradient(colors: [Theme.pageTintTop, Theme.pageTintBottom], startPoint: .top, endPoint: .bottom)
                     .ignoresSafeArea()
             )
-            .onGeometryChange(for: CGFloat.self) { proxy in
-                proxy.frame(in: .global).maxY
-            } action: { bottom in
-                listBottom = bottom
+            .onGeometryChange(for: CGRect.self) { proxy in
+                proxy.frame(in: .global)
+            } action: { frame in
+                listBottom = frame.maxY
+                scrollHold.visibleTop = frame.minY
+                scrollHold.visibleBottom = frame.maxY
             }
         }
         // Settings: the round logo button, pinned at the top right while the page scrolls under it.
@@ -167,6 +174,10 @@ struct DigestView: View {
             }
         }
         .task { await playLaunch() }
+        .onOpenURL { url in
+            guard let link = WidgetLink(url) else { return }
+            Task { await arrive(at: link) }
+        }
         // On first launch the page stays hidden under setup, then fades in when setup is done.
         .onChange(of: preferences.hasFinishedSetup) { _, finished in
             guard finished, !revealed else { return }
@@ -306,11 +317,11 @@ struct DigestView: View {
     /// How far the page has to move one way before the Settings button follows.
     private static let buttonHideRun: CGFloat = 40
 
-    private func holdPlace() {
+    private func holdPlace(room: CGFloat = 2_000) {
         scrollHold.holdsUntil = .now.addingTimeInterval(0.6)
         // Never animated, even when the row's own change is, so the space is there before the row
         // gets shorter.
-        setSlack(bottomSlack + 2_000)
+        setSlack(bottomSlack + room)
     }
 
     /// Cuts the held space down to what shows on screen. Only while the reader scrolls: the cut is
@@ -334,6 +345,33 @@ struct DigestView: View {
             pageEdition += 1
             scrollPosition.scrollTo(edge: .top)
         }
+    }
+
+    /// A tap on a widget: closes whatever covers the page, then opens the item and brings its section to the top.
+    private func arrive(at link: WidgetLink) async {
+        // Setup comes first.
+        guard preferences.hasFinishedSetup, !showsSetup else { return }
+        panel = nil
+        showsSettings = false
+        showsWeatherSettings = false
+        arrival = nil
+        // The page as it is now, once the launch or the return from another app has settled: opening
+        // fresh would close the item again.
+        await reloadAgenda()
+        let start = ContinuousClock.now
+        while !revealed || !agenda.hasLoaded || leftAt != nil, ContinuousClock.now - start < .seconds(3) {
+            try? await Task.sleep(for: .milliseconds(30))
+        }
+        // The section scrolls itself, so nothing is left for SwiftUI to go back to.
+        if link != .weather { scrollPosition = ScrollPosition(idType: String.self) }
+        arrival = WidgetArrival(link: link)
+        if link == .weather {
+            withAnimation(.easeInOut(duration: 0.25)) { scrollPosition.scrollTo(edge: .top) }
+        }
+        // Answered: from here the page is the reader's again. Long enough for a new forecast to land.
+        let answered = arrival
+        try? await Task.sleep(for: .seconds(2.5))
+        if arrival == answered { arrival = nil }
     }
 
     private func setSlack(_ slack: CGFloat) {

@@ -14,12 +14,22 @@ struct WeatherLines: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(NetworkStatus.self) private var network: NetworkStatus?
+    @Environment(\.widgetArrival) private var arrival
     @State private var showsWeek = false
     /// The temperature now, in Charter like the date above it, 38pt at the default text size (a step
     /// under the 44pt weekday, so the two don't compete), growing with it.
     @ScaledMetric(relativeTo: .largeTitle) private var temperatureSize: CGFloat = 38
 
     var body: some View {
+        lines
+            // A tap on the weather in a widget opens the week. The digest scrolls to the top itself.
+            .onChange(of: arrival, initial: true) {
+                if arrival?.link == .weather { showsWeek = true }
+            }
+    }
+
+    @ViewBuilder
+    private var lines: some View {
         // With no location and no city, the date stands alone.
         let offline = model.isOffline || network?.isOffline == true
         // Sample weather (debug builds without WeatherKit) never stands in while offline.
@@ -53,11 +63,18 @@ struct WeatherLines: View {
             .padding(.top, 14)
             .accessibilityElement(children: .combine)
 
-            // The next two days, then anything notable later in the week.
+            if let strip = RainStrip(report, now: AppClock.now) {
+                RainStripView(strip: strip, thickness: 6, showsStrength: true, labelFont: .caption2)
+                    .padding(.top, 10)
+            }
+
+            // Alerts first, then the next two days, then anything notable later in the week.
             // In the same ink as the week's days under Show week.
-            Text([WeatherRules.changeLine(report, unit: unit), WeatherRules.weekLine(report, unit: unit)].compactMap { $0 }.joined(separator: " "))
+            Text(outlook(report, unit: unit))
                 .font(.subheadline)
                 .foregroundStyle(Theme.itemInk)
+                // An alert's name is a link in bold ink, not the links' gray blue.
+                .tint(Theme.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 8)
 
@@ -92,6 +109,14 @@ struct WeatherLines: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Any alert, its name in bold and opening Apple's page about it, then the forecast's own sentences.
+    private func outlook(_ report: WeatherReport, unit: TemperatureUnit) -> AttributedString {
+        let sentences = [WeatherRules.changeLine(report, unit: unit), WeatherRules.weekLine(report, unit: unit)]
+            .compactMap { $0 }.joined(separator: " ")
+        guard let alerts = report.alertLine(now: AppClock.now) else { return AttributedString(sentences) }
+        return AlertText.styled(alerts, linked: true) + AttributedString(sentences.isEmpty ? "" : " " + sentences)
     }
 
     /// One bullet per day: the day's name, then the condition and low to high, all regular weight.

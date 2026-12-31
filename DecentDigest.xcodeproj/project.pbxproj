@@ -8,18 +8,65 @@
 
 /* Begin PBXBuildFile section */
 		DD0000000000000000000301 /* DigestCore in Frameworks */ = {isa = PBXBuildFile; productRef = DD0000000000000000000401 /* DigestCore */; };
+		DD0000000000000000000302 /* DigestCore in Frameworks */ = {isa = PBXBuildFile; productRef = DD0000000000000000000402 /* DigestCore */; };
+		DD0000000000000000000303 /* DecentDigestWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = DD0000000000000000000104 /* DecentDigestWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		DD0000000000000000000D01 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DD0000000000000000000B01 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = DD0000000000000000000702;
+			remoteInfo = DecentDigestWidgetExtension;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		DD0000000000000000000E01 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				DD0000000000000000000303 /* DecentDigestWidgetExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		DD0000000000000000000101 /* DecentDigest.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DecentDigest.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DD0000000000000000000102 /* DigestCore */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = DigestCore; sourceTree = "<group>"; };
 		DD0000000000000000000103 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
+		DD0000000000000000000104 /* DecentDigestWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = DecentDigestWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		DD0000000000000000000105 /* WidgetSigning.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = WidgetSigning.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		DD0000000000000000000203 /* Exceptions for "DecentDigest" folder in "DecentDigestWidgetExtension" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Design/RainStripView.swift,
+				Design/Theme.swift,
+			);
+			target = DD0000000000000000000702 /* DecentDigestWidgetExtension */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		DD0000000000000000000201 /* DecentDigest */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				DD0000000000000000000203 /* Exceptions for "DecentDigest" folder in "DecentDigestWidgetExtension" target */,
+			);
 			path = DecentDigest;
+			sourceTree = "<group>";
+		};
+		DD0000000000000000000202 /* DecentDigestWidget */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = DecentDigestWidget;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -33,6 +80,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		DD0000000000000000000502 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DD0000000000000000000302 /* DigestCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -40,6 +95,7 @@
 			isa = PBXGroup;
 			children = (
 				DD0000000000000000000201 /* DecentDigest */,
+				DD0000000000000000000202 /* DecentDigestWidget */,
 				DD0000000000000000000604 /* Config */,
 				DD0000000000000000000603 /* Packages */,
 				DD0000000000000000000602 /* Products */,
@@ -50,6 +106,7 @@
 			isa = PBXGroup;
 			children = (
 				DD0000000000000000000101 /* DecentDigest.app */,
+				DD0000000000000000000104 /* DecentDigestWidgetExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -66,6 +123,7 @@
 			isa = PBXGroup;
 			children = (
 				DD0000000000000000000103 /* Signing.xcconfig */,
+				DD0000000000000000000105 /* WidgetSigning.xcconfig */,
 			);
 			path = Config;
 			sourceTree = "<group>";
@@ -80,10 +138,12 @@
 				DD0000000000000000000801 /* Sources */,
 				DD0000000000000000000501 /* Frameworks */,
 				DD0000000000000000000901 /* Resources */,
+				DD0000000000000000000E01 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				DD0000000000000000000F01 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				DD0000000000000000000201 /* DecentDigest */,
@@ -96,6 +156,29 @@
 			productReference = DD0000000000000000000101 /* DecentDigest.app */;
 			productType = "com.apple.product-type.application";
 		};
+		DD0000000000000000000702 /* DecentDigestWidgetExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DD0000000000000000000A03 /* Build configuration list for PBXNativeTarget "DecentDigestWidgetExtension" */;
+			buildPhases = (
+				DD0000000000000000000802 /* Sources */,
+				DD0000000000000000000502 /* Frameworks */,
+				DD0000000000000000000902 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				DD0000000000000000000202 /* DecentDigestWidget */,
+			);
+			name = DecentDigestWidgetExtension;
+			packageProductDependencies = (
+				DD0000000000000000000402 /* DigestCore */,
+			);
+			productName = DecentDigestWidgetExtension;
+			productReference = DD0000000000000000000104 /* DecentDigestWidgetExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -107,6 +190,9 @@
 				LastUpgradeCheck = 2600;
 				TargetAttributes = {
 					DD0000000000000000000701 = {
+						CreatedOnToolsVersion = 26.0;
+					};
+					DD0000000000000000000702 = {
 						CreatedOnToolsVersion = 26.0;
 					};
 				};
@@ -126,12 +212,20 @@
 			projectRoot = "";
 			targets = (
 				DD0000000000000000000701 /* DecentDigest */,
+				DD0000000000000000000702 /* DecentDigestWidgetExtension */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		DD0000000000000000000901 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DD0000000000000000000902 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -148,7 +242,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		DD0000000000000000000802 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		DD0000000000000000000F01 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = DD0000000000000000000702 /* DecentDigestWidgetExtension */;
+			targetProxy = DD0000000000000000000D01 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		DD0000000000000000000C01 /* Debug */ = {
@@ -268,6 +377,66 @@
 			};
 			name = Release;
 		};
+		DD0000000000000000000C05 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = DD0000000000000000000105 /* WidgetSigning.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/WidgetInfo.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Decent;
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Full access lets Decent digest show your events. They are read only on your device, never changed by the app, and never shared with the developer or anyone else.";
+				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "Full access lets Decent digest show your to-dos and check them off when you tap. They are managed only on your device and never shared with the developer or anyone else.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.decentdigest.app.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		DD0000000000000000000C06 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = DD0000000000000000000105 /* WidgetSigning.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/WidgetInfo.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Decent;
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Full access lets Decent digest show your events. They are read only on your device, never changed by the app, and never shared with the developer or anyone else.";
+				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "Full access lets Decent digest show your to-dos and check them off when you tap. They are managed only on your device and never shared with the developer or anyone else.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.decentdigest.app.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -289,10 +458,23 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		DD0000000000000000000A03 /* Build configuration list for PBXNativeTarget "DecentDigestWidgetExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				DD0000000000000000000C05 /* Debug */,
+				DD0000000000000000000C06 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCSwiftPackageProductDependency section */
 		DD0000000000000000000401 /* DigestCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = DigestCore;
+		};
+		DD0000000000000000000402 /* DigestCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = DigestCore;
 		};
