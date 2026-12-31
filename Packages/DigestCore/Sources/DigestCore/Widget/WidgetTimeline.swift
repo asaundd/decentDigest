@@ -27,21 +27,20 @@ public enum WidgetTimeline {
     }
 
     /// Now, then each time something on the widget changes: an event starts or ends, a new hour of
-    /// the forecast, the evening (when tomorrow can take over), a new day.
+    /// the forecast, a new day. Midnight is always among them, since the widget shows the date.
     public static func moments(now: Date, events: [CalendarEntry], hasWeather: Bool, calendar: Calendar = .current) -> [Date] {
         let end = now.addingTimeInterval(horizon)
         var times = events.filter { !$0.isAllDay }.flatMap { [$0.start, $0.end] }
-        if let midnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) {
-            times.append(midnight)
-        }
-        if let evening = calendar.date(bySettingHour: WidgetPlan.eveningHour, minute: 0, second: 0, of: now) {
-            times.append(evening)
-        }
+        let midnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))
+        if let midnight { times.append(midnight) }
         if hasWeather, let hour = calendar.dateInterval(of: .hour, for: now)?.end {
             times += (0..<hoursAhead).map { hour.addingTimeInterval(Double($0) * 3_600) }
         }
         let ahead = Set(times.filter { $0 > now && $0 < end }).sorted()
-        return [now] + ahead.prefix(mostMoments - 1)
+        guard ahead.count > mostMoments - 1 else { return [now] + ahead }
+        let kept = ahead.prefix(mostMoments - 1)
+        if let midnight, !kept.contains(midnight) { return [now] + kept.dropLast() + [midnight] }
+        return [now] + kept
     }
 
     /// Every half hour when the widget shows events or to-dos, since iOS doesn't tell it when they change

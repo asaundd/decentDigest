@@ -18,38 +18,34 @@ public struct WidgetRow<Entry: Sendable & Identifiable>: Sendable, Identifiable 
 /// One of the widget's two columns: its heading, then its rows.
 public struct WidgetColumn<Entry: Sendable & Identifiable>: Sendable {
     public var title: String
-    /// Beside the heading, what the first rows are when they aren't today's: "2 past due", "Tomorrow".
+    /// Beside the heading, what the first rows are when they aren't today's: "2 past due", "Anytime".
     public var aside: String?
-    /// Before any rows: "Nothing else today."
+    /// Before any rows: "No more events today."
     public var note: String?
     public var rows: [WidgetRow<Entry>]
     /// Counts what isn't shown, at the foot of the column: "2 more events", "Tomorrow: 3 events".
     public var footer: String?
 }
 
-/// How far the Home Screen widget looks: today, then tomorrow as today empties.
+/// How far the Home Screen widget looks: today, then tomorrow too as today empties.
 public enum WidgetSpan: Sendable {
     /// Something with a time is still to come or going on today.
     case today
     /// Nothing with a time is left today, so tomorrow joins under it.
     case todayAndTomorrow
-    /// The same, in the evening: tomorrow takes over.
-    case tomorrow
 }
 
 /// What the Home Screen widget shows. It can't scroll, so rows that don't fit are counted. Heights are in
 /// lines, one line being a row title's.
 public enum WidgetPlan {
-    /// The height of a column's heading, which is larger than a row's title.
-    public static let headingHeight = 1.2
+    /// The height of a column's heading, with the space under it.
+    public static let headingHeight = 1.6
     /// The height of a group's label on its thin line.
-    public static let sectionHeight = 0.9
+    public static let sectionHeight = 1.0
     /// The space between rows.
     static let gap = 0.17
     /// The space above a group's label.
-    static let sectionGap = 0.4
-    /// From this hour, tomorrow takes over once today's events are over.
-    static let eveningHour = 17
+    static let sectionGap = 0.45
     /// When today's to-dos don't all fit, past due ones take at most this many rows.
     static let mostPastDue = 2
 
@@ -58,29 +54,22 @@ public enum WidgetPlan {
         let isDone = CalendarAgenda.events(on: now, from: events, calendar: calendar)
             .allSatisfy { $0.label == .allDay || CalendarAgenda.timing(of: $0, now: now) == .past }
         guard isDone else { return .today }
-        return calendar.component(.hour, from: now) >= eveningHour ? .tomorrow : .todayAndTomorrow
+        return .todayAndTomorrow
     }
 
-    /// What is left of today, tomorrow, or both. While only today shows, the footer counts tomorrow's events.
-    /// Tomorrow's come under a label on a thin line, or in the evening the heading says so.
+    /// Under today's date, what is left of today, then tomorrow's under a label once nothing with a time is
+    /// left. Until then the footer counts tomorrow's events. The date at the top is never tomorrow's.
     /// - Parameter lines: the room for the heading and rows. The footer has its own.
     public static func calendar(_ events: [CalendarEntry], now: Date, lines: Double, calendar: Calendar = .current, locale: Locale = .current) -> WidgetColumn<AgendaEvent> {
         let today = CalendarAgenda.events(on: now, from: events, calendar: calendar)
         func row(_ event: AgendaEvent, _ group: String) -> WidgetRow<AgendaEvent> {
             WidgetRow(entry: event, time: event.label == .allDay ? nil : AgendaFormat.timeColumn(event.label, calendar: calendar, locale: locale), group: group)
         }
-        var left = today.filter { CalendarAgenda.timing(of: $0, now: now) != .past }.map { row($0, Group.today) }
+        let left = today.filter { CalendarAgenda.timing(of: $0, now: now) != .past }.map { row($0, Group.today) }
         let tomorrow = CalendarAgenda.events(on: dayAfter(now, calendar), from: events, calendar: calendar).map { row($0, Group.tomorrow) }
 
         let span = Self.span(events, now: now, calendar: calendar)
-        if span == .tomorrow { left = [] }
-        let note: String? = if !left.isEmpty {
-            nil
-        } else if span == .tomorrow {
-            tomorrow.isEmpty ? "Nothing tomorrow." : nil
-        } else {
-            today.isEmpty ? "Nothing today." : "Nothing else today."
-        }
+        let note = left.isEmpty ? (today.isEmpty ? "No events today." : "No more events today.") : nil
         let rows = span == .today ? left : left + tomorrow
         let fitted = fit(rows, note: note, lines: lines)
         let more = rows.count - fitted.count
@@ -90,8 +79,8 @@ public enum WidgetPlan {
         } else if more > 0 {
             footer = "\(more) more \(more == 1 ? "event" : "events")"
         }
-        let aside = note == nil && fitted.first?.group == Group.tomorrow ? Group.tomorrow : nil
-        return WidgetColumn(title: "Calendar", aside: aside, note: note, rows: fitted, footer: footer)
+        let date = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone).month(.wide).day()
+        return WidgetColumn(title: now.formatted(date), note: note, rows: fitted, footer: footer)
     }
 
     /// Past due, then due today, then tomorrow's when the calendar shows tomorrow. Undated to-dos fill any
@@ -108,7 +97,7 @@ public enum WidgetPlan {
 
         let title = "To do"
         guard !dated.isEmpty || !anytime.isEmpty else {
-            return WidgetColumn(title: title, note: span == .tomorrow ? "Nothing due tomorrow." : "Nothing due today.", rows: [])
+            return WidgetColumn(title: title, note: "Nothing due today.", rows: [])
         }
         func aside(_ rows: [WidgetRow<TodoEntry>]) -> String? {
             guard let first = rows.first?.group, first != Group.today else { return nil }

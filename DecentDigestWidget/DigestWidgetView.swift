@@ -91,9 +91,12 @@ private struct DigestWidgetContent: View {
                 Text(entry.date, format: .dateTime.weekday(.wide))
                     .font(.custom(Theme.serifFamily, size: 34, relativeTo: .largeTitle))
                     .widgetAccentable()
-                Text(entry.date, format: .dateTime.month(.wide).day())
-                    .font(.footnote)
-                    .foregroundStyle(tone(Theme.secondary, 0.75))
+                // The calendar column is headed by the date.
+                if entry.content.events == nil {
+                    Text(entry.date, format: .dateTime.month(.wide).day())
+                        .font(.footnote)
+                        .foregroundStyle(tone(Theme.secondary, 0.75))
+                }
             }
         }
     }
@@ -235,8 +238,10 @@ private struct DigestWidgetContent: View {
             FittingRows {
                 let heading = line * WidgetPlan.headingHeight
                 link(section, above: Self.ruleGap, HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    // The same serif as the app's section titles.
                     Text(column.title)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.custom(Theme.serifFamily, size: 18, relativeTo: .headline))
+                        .minimumScaleFactor(0.85)
                         .widgetAccentable()
                         .layoutPriority(1)
                     Spacer(minLength: 0)
@@ -288,7 +293,7 @@ private struct DigestWidgetContent: View {
             .frame(maxWidth: .infinity, minHeight: line, alignment: .leading)
     }
 
-    /// A group's name, a count, or a time: smaller than the titles, in gray.
+    /// A count or a time: smaller than the titles, in gray.
     private func small(_ text: String) -> some View {
         Text(text)
             .font(.caption2)
@@ -298,10 +303,14 @@ private struct DigestWidgetContent: View {
             .foregroundStyle(tone(Theme.secondary, 0.75))
     }
 
-    /// Between groups: the next one's name, then a thin line to the column's edge.
+    /// Between groups: the next one's name, in slate so it isn't taken for a time, then a thin line to
+    /// the column's edge.
     private func groupLabel(_ name: String) -> some View {
         HStack(spacing: 6) {
-            small(name)
+            Text(name)
+                .font(.caption2.weight(.semibold))
+                .lineLimit(1)
+                .foregroundStyle(tone(Theme.accent))
             Rectangle()
                 .fill(tone(Theme.rule, 0.3))
                 .frame(height: 1)
