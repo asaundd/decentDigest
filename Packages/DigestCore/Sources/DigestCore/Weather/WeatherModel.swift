@@ -162,7 +162,8 @@ public final class WeatherModel {
         return place?.isCurrentLocation == true ? place : nil
     }
 
-    private enum Keys {
+    /// Also read by `SharedSettings`, which copies them for the widget.
+    enum Keys {
         static let report = "weather.report"
         static let place = "weather.place"
         static let typedCity = "weather.typedCity"

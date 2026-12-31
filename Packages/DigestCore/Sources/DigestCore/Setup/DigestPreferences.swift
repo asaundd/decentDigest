@@ -70,7 +70,8 @@ public final class DigestPreferences {
     /// Read by the background refresh, which prunes expired items.
     nonisolated public static let readingHistoryOffKey = "history.off"
 
-    private enum Keys {
+    /// Also read by `SharedSettings`, which copies them for the widget.
+    enum Keys {
         static let finishedSetup = "setup.finished"
         static let hiddenSections = "setup.hiddenSections"
         static let appearance = "appearance"

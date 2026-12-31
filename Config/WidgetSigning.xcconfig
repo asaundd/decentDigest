@@ -1,0 +1,11 @@
+// Signing for the widget. Uses the same Config/Local.xcconfig as the app (see Signing.xcconfig).
+//
+// The widget signs with WeatherKit and the app group it shares with the app, which need a paid
+// Apple Developer Program team. To build with a personal team, add this line to Local.xcconfig;
+// the widget then only asks to open the app:
+//
+//     WIDGET_ENTITLEMENTS =
+
+WIDGET_ENTITLEMENTS = Config/Widget.entitlements
+#include? "Local.xcconfig"
+CODE_SIGN_ENTITLEMENTS = $(WIDGET_ENTITLEMENTS)

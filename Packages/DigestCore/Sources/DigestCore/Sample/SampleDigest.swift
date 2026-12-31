@@ -67,8 +67,10 @@ public enum SampleDigest {
         func day(_ offset: Int) -> Date {
             calendar.date(byAdding: .day, value: offset, to: today) ?? today
         }
-        let hours = (0..<24).map { hour in
-            WeatherHour(date: calendar.date(byAdding: .hour, value: hour, to: today) ?? today, sky: hour >= 16 ? .snow : .cloudy)
+        // Snow this evening, heaviest in the middle.
+        let snow: [Int: Double] = [16: 0.6, 17: 1.6, 18: 2.8, 19: 3.0, 20: 1.6, 21: 0.6]
+        let hours = (0..<48).map { hour in
+            WeatherHour(date: calendar.date(byAdding: .hour, value: hour, to: today) ?? today, sky: snow[hour] == nil ? .cloudy : .snow, precipitation: snow[hour])
         }
         return WeatherReport(
             fetchedAt: now,

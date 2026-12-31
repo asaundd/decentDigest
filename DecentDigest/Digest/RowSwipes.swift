@@ -61,6 +61,15 @@ final class ScrollHold {
     var topInset: CGFloat = 0
     /// Set by the digest: scrolls the page by this many points (negative is up).
     var scrollBy: ((CGFloat) -> Void)?
+    /// Set by the digest: adds this much empty space at the foot of the page.
+    var onMakeRoom: ((CGFloat) -> Void)?
+    /// Where the page's visible part starts and ends on screen, last seen.
+    var visibleTop: CGFloat = 0
+    var visibleBottom: CGFloat = .infinity
+    /// When the reader last put a finger on the page.
+    var touchedAt = Date.distantPast
+    /// Behind the row a tap on a widget opened, while that tap is being answered.
+    weak var arrivingRow: UIView?
 
     /// After Show less, brings a list's title back on screen when it has scrolled off the top.
     /// - Parameter titleTop: the title's top, in the page's visible frame, before the list folded.
@@ -68,6 +77,26 @@ final class ScrollHold {
         let wanted = topInset + 12
         guard titleTop < wanted else { return }
         scrollBy?(titleTop - wanted)
+    }
+
+    /// How far to scroll so a title reached from a widget sits at the top of the screen, or further when
+    /// the row it leads to would still be below the bottom.
+    /// - Parameters:
+    ///   - top: the title's top on screen.
+    ///   - rowBottom: the row's bottom on screen, if there is one.
+    func distanceToTop(ofTitle top: CGFloat, rowBottom: CGFloat?) -> CGFloat {
+        let toTitle = top - visibleTop - 12
+        guard let rowBottom else { return toTitle }
+        return max(toTitle, rowBottom - visibleBottom + 12)
+    }
+
+    /// Adds just enough empty space at the foot of the page to scroll this far down. False when the page
+    /// is already long enough.
+    func makeRoom(toScroll distance: CGFloat) -> Bool {
+        let missing = distance + overhang
+        guard distance > 0, missing > 0 else { return false }
+        onMakeRoom?(missing.rounded(.up))
+        return true
     }
 
     func hold() {

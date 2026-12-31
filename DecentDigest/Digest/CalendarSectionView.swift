@@ -9,6 +9,7 @@ struct CalendarSectionView: View {
 
     @Environment(\.openURL) private var openURL
     @Environment(\.scrollHold) private var scrollHold
+    @Environment(\.widgetArrival) private var arrival
     @State private var expandedDays: Set<Date> = []
     @State private var showsAll = false
     @State private var openIDs: Set<String> = []
@@ -17,6 +18,7 @@ struct CalendarSectionView: View {
         VStack(alignment: .leading, spacing: Theme.titleToFirstItem - DayHeader.firstTopPadding) {
             // Calendar ↗ sits on the footer line.
             SectionHeader(title: DigestSection.calendar.title)
+                .arrivalTitle(arrival?.link == .calendar || arrivingID != nil)
 
             // The digest shows this section only once Calendar access is on.
             if model.calendarAccess == .granted, !model.hasLoaded {
@@ -30,6 +32,22 @@ struct CalendarSectionView: View {
                 }
             }
         }
+        // An event tapped in the widget opens here, its day filled in so it is sure to show.
+        .onChange(of: arrival, initial: true) {
+            guard let event = arrivingEvent else { return }
+            expandedDays.insert(event.day)
+            openIDs.insert(event.id)
+        }
+    }
+
+    private var arrivingID: String? {
+        if case .event(let id) = arrival?.link { id } else { nil }
+    }
+
+    /// The event tapped in the widget, or nil when it has since moved or gone.
+    private var arrivingEvent: AgendaEvent? {
+        guard let arrivingID else { return nil }
+        return CalendarAgenda.week(model.events, now: AppClock.now).lazy.flatMap(\.items).first { $0.id == arrivingID }
     }
 
     @ViewBuilder
@@ -63,6 +81,7 @@ struct CalendarSectionView: View {
                         open: { openURL(AgendaLinks.calendar(at: event.entry.start)) },
                         directions: directionsAction(for: event.entry)
                     )
+                    .arrivalRow(event.id == arrivingID)
                 }
                 if showsDayMore, group.hiddenCount > 0 {
                     MoreLine(count: group.hiddenCount, noun: "event", leading: EventRow.timeWidth + EventRow.timeGap) {
