@@ -31,11 +31,14 @@ struct LockConditionsWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "LockConditions", provider: LockProvider()) { entry in
             LockConditionsView(entry: entry, words: words(entry))
-                .lockWidget(shape: RoundedRectangle(cornerRadius: 14, style: .continuous), link: .weather(alert: words(entry)?.alertPage))
+                .lockWidget(shape: RoundedRectangle(cornerRadius: 14, style: .continuous), isWide: true)
         }
         .configurationDisplayName("Conditions")
-        .description("Alerts, when rain starts and stops, and what changes tomorrow.")
+        .description("When rain starts and stops, and what changes tomorrow.")
         .supportedFamilies([.accessoryRectangular])
+        // The view keeps only the margin above and below, so the plate is as wide as iOS allows and still
+        // as tall as the circles beside it.
+        .contentMarginsDisabled()
     }
 
     private func words(_ entry: LockEntry) -> LockConditions? {
@@ -150,16 +153,10 @@ private struct LockConditionsView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                if let agency = words.agency {
-                    Text(agency)
-                        .font(.system(size: 12))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
                 if let detail = words.detail {
                     Text(detail)
                         .font(.system(size: 13))
-                        .lineLimit(words.agency == nil ? 2 : 1)
+                        .lineLimit(2)
                         .minimumScaleFactor(0.8)
                 }
             } else {
@@ -184,12 +181,25 @@ private struct LockNothing: View {
 private extension View {
     /// Light words on a black plate. The Lock Screen turns the plate into a dark blur of the photo behind
     /// it, so the words stay readable on a pale or busy one.
-    func lockWidget(shape: some Shape, link: WidgetLink = .weather) -> some View {
+    func lockWidget(shape: some Shape, isWide: Bool = false) -> some View {
         frame(maxWidth: .infinity, maxHeight: .infinity)
             .foregroundStyle(.white)
             .background { shape.fill(.black) }
-            .widgetURL(link.url)
+            .modifier(MarginAboveAndBelow(isOn: isWide))
+            .widgetURL(WidgetLink.weather.url)
             .containerBackground(.clear, for: .widget)
+    }
+}
+
+/// Puts back the top and bottom of the margin iOS would have set around the widget.
+private struct MarginAboveAndBelow: ViewModifier {
+    var isOn: Bool
+    @Environment(\.widgetContentMargins) private var margins
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.top, isOn ? margins.top : 0)
+            .padding(.bottom, isOn ? margins.bottom : 0)
     }
 }
 

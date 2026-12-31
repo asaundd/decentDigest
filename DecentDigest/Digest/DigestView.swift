@@ -66,6 +66,8 @@ struct DigestView: View {
     @State private var leftAt: Date?
     /// Bumped to open the page fresh after a long time away: every section starts over, cards closed.
     @State private var pageEdition = 0
+    /// The tap on a widget being answered, if any.
+    @State private var arrival: WidgetArrival?
     /// Back sooner than this, the page is just as it was left, and new items wait for a pull to
     /// refresh. Away longer, it opens fresh, at the top, with new items in place.
     private static let freshAfter: TimeInterval = 30 * 60
@@ -122,6 +124,7 @@ struct DigestView: View {
             }
             .scrollPosition($scrollPosition)
             .environment(\.scrollHold, scrollHold)
+            .environment(\.widgetArrival, arrival)
             .onAppear {
                 scrollHold.onHold = { holdPlace() }
                 scrollHold.scrollBy = { delta in
@@ -167,6 +170,10 @@ struct DigestView: View {
             }
         }
         .task { await playLaunch() }
+        .onOpenURL { url in
+            guard let link = WidgetLink(url) else { return }
+            Task { await arrive(at: link) }
+        }
         // On first launch the page stays hidden under setup, then fades in when setup is done.
         .onChange(of: preferences.hasFinishedSetup) { _, finished in
             guard finished, !revealed else { return }
@@ -334,6 +341,31 @@ struct DigestView: View {
             pageEdition += 1
             scrollPosition.scrollTo(edge: .top)
         }
+    }
+
+    /// A tap on a widget: closes whatever covers the page, then opens the item and brings it into view.
+    private func arrive(at link: WidgetLink) async {
+        // Setup comes first.
+        guard preferences.hasFinishedSetup, !showsSetup else { return }
+        panel = nil
+        showsSettings = false
+        showsWeatherSettings = false
+        arrival = nil
+        // The page as it is now, once the launch or the return from another app has settled: opening
+        // fresh would close the item again.
+        await reloadAgenda()
+        let start = ContinuousClock.now
+        while !revealed || !agenda.hasLoaded || leftAt != nil, ContinuousClock.now - start < .seconds(3) {
+            try? await Task.sleep(for: .milliseconds(30))
+        }
+        arrival = WidgetArrival(link: link)
+        if link == .weather {
+            withAnimation(.easeInOut(duration: 0.25)) { scrollPosition.scrollTo(edge: .top) }
+        }
+        // Answered: from here the page is the reader's again.
+        let answered = arrival
+        try? await Task.sleep(for: .seconds(1))
+        if arrival == answered { arrival = nil }
     }
 
     private func setSlack(_ slack: CGFloat) {

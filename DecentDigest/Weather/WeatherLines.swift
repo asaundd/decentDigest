@@ -14,12 +14,22 @@ struct WeatherLines: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(NetworkStatus.self) private var network: NetworkStatus?
+    @Environment(\.widgetArrival) private var arrival
     @State private var showsWeek = false
     /// The temperature now, in Charter like the date above it, 38pt at the default text size (a step
     /// under the 44pt weekday, so the two don't compete), growing with it.
     @ScaledMetric(relativeTo: .largeTitle) private var temperatureSize: CGFloat = 38
 
     var body: some View {
+        lines
+            // A tap on the weather in a widget opens the week. The digest scrolls to the top itself.
+            .onChange(of: arrival, initial: true) {
+                if arrival?.link == .weather { showsWeek = true }
+            }
+    }
+
+    @ViewBuilder
+    private var lines: some View {
         // With no location and no city, the date stands alone.
         let offline = model.isOffline || network?.isOffline == true
         // Sample weather (debug builds without WeatherKit) never stands in while offline.

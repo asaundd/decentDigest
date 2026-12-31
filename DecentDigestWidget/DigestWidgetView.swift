@@ -33,14 +33,11 @@ private struct DigestWidgetContent: View {
     var entry: DigestEntry
 
     @Environment(\.widgetRenderingMode) private var renderingMode
-    @ScaledMetric(relativeTo: .footnote) private var row: CGFloat = 20
-    @ScaledMetric(relativeTo: .footnote) private var timeWidth: CGFloat = 46
+    /// The height of a one-line title.
+    @ScaledMetric(relativeTo: .subheadline) private var line: CGFloat = 20
 
     private static let margin: CGFloat = 20
-    /// How far items sit in from their day or group's name.
-    private static let indent: CGFloat = 6
-    /// How far the To do panel reaches past its text.
-    private static let panelInset: CGFloat = 9
+    private static let columnGap: CGFloat = 20
 
     /// Clear or tinted: iOS drops every color and keeps only how see-through each part is.
     private var isGlass: Bool { renderingMode != .fullColor }
@@ -55,7 +52,7 @@ private struct DigestWidgetContent: View {
                     .padding(.vertical, 12)
                     .accessibilityHidden(true)
                 GeometryReader { space in
-                    lists(rows: space.size.height / row)
+                    lists(height: space.size.height)
                 }
             } else {
                 Text("Open Decent digest to fill in this widget.")
@@ -116,13 +113,12 @@ private struct DigestWidgetContent: View {
                 .frame(height: 48)
             }
             .accessibilityElement(children: .combine)
-            if let line = line(report, alerts: alerts, unit: unit) {
-                // With an alert, a tap goes to Apple's page about it.
-                Link(destination: WidgetLink.weather(alert: alerts?.named.first?.page).url) {
-                    Text(line)
+            if let words = words(report, alerts: alerts, unit: unit) {
+                Link(destination: WidgetLink.weather.url) {
+                    Text(words)
                         .font(.footnote)
                         .foregroundStyle(tone(Theme.itemInk))
-                        .lineLimit(alerts == nil ? 2 : 3)
+                        .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -150,15 +146,14 @@ private struct DigestWidgetContent: View {
         entry.date.timeIntervalSince(report.fetchedAt) > 6 * 3_600
     }
 
-    /// Any alert, then what changes over the next two days. When the forecast hasn't been updated for
+    /// Any alert, or else what changes over the next two days. When the forecast hasn't been updated for
     /// a few hours, when it is from.
-    private func line(_ report: WeatherReport, alerts: AlertLine?, unit: TemperatureUnit) -> AttributedString? {
+    private func words(_ report: WeatherReport, alerts: AlertLine?, unit: TemperatureUnit) -> AttributedString? {
         if isStale(report) {
             return AttributedString(WeatherRules.offlineNote(fetchedAt: report.fetchedAt, now: entry.date) + ".")
         }
-        let change = WeatherRules.changeLine(report, unit: unit)
-        guard let alerts else { return change.map { AttributedString($0) } }
-        return AlertText.styled(alerts, linked: false) + AttributedString(change.map { " " + $0 } ?? "")
+        if let alerts { return AlertText.styled(alerts, linked: false) }
+        return WeatherRules.changeLine(report, unit: unit).map { AttributedString($0) }
     }
 
     private func fiveDays(_ days: [WeatherDay], unit: TemperatureUnit) -> some View {
@@ -186,15 +181,21 @@ private struct DigestWidgetContent: View {
 
     // MARK: Calendar and To do
 
-    private func lists(rows: Double) -> some View {
-        HStack(alignment: .top, spacing: 11 + Self.panelInset) {
-            if let events = entry.content.events {
-                column(WidgetPlan.calendar(events, now: entry.date, rows: rows)) { eventRow($0) }
+    private func lists(height: CGFloat) -> some View {
+        // The foot of each column has its own room, so a count never costs a row.
+        let lines = (height - footerHeight) / line
+        let events = entry.content.events
+        return HStack(alignment: .top, spacing: Self.columnGap) {
+            if let events {
+                column(WidgetPlan.calendar(events, now: entry.date, lines: lines), section: .calendar) { eventRow($0) }
             }
             if let todos = entry.content.todos {
-                column(WidgetPlan.todos(todos, now: entry.date, rows: rows), onPanel: true) { todoRow($0) }
+                let tomorrow = WidgetPlan.showsTomorrow(events ?? [], now: entry.date)
+                column(WidgetPlan.todos(todos, now: entry.date, showsTomorrow: tomorrow, lines: lines), section: .todos) { row in
+                    Link(destination: WidgetLink.todo(row.id).url) { item(row.entry.title, label: row.label) }
+                }
             }
-            if entry.content.events == nil, entry.content.todos == nil {
+            if events == nil, entry.content.todos == nil {
                 Text("Turn on Calendar or To do in Decent digest’s Settings to see them here.")
                     .font(.footnote)
                     .foregroundStyle(tone(Theme.secondary, 0.75))
@@ -202,84 +203,86 @@ private struct DigestWidgetContent: View {
         }
     }
 
-    /// The rows that fit, one line each. Room left under them goes to titles too long for one line,
-    /// from the top, so none is cut short beside empty space.
-    private func column<Item: Sendable & Identifiable>(_ groups: [WidgetGroup<Item>], onPanel: Bool = false, @ViewBuilder item: @escaping (Item) -> some View) -> some View {
-        FittingRows(row: row) {
-            rows(groups, item: item)
-        }
-        .lineLimit(1)
-        .background { if onPanel { panel } }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
+    private var footerHeight: CGFloat { line + 4 }
 
-    /// Behind the to-dos, ending where they end, so a short list leaves open page rather than an empty box.
-    private var panel: some View {
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .fill(tone(Theme.widgetPanel, 0.12))
-            .padding(.leading, -Self.panelInset)
-            .padding(.trailing, -(Self.panelInset - 2))
-            .padding(.vertical, -6)
-    }
-
-    @ViewBuilder
-    private func rows<Item: Sendable & Identifiable>(_ groups: [WidgetGroup<Item>], @ViewBuilder item: @escaping (Item) -> some View) -> some View {
-        ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(group.title)
-                    .font(.footnote.weight(.semibold))
-                    .widgetAccentable()
+    /// The rows that fit, and at the foot what doesn't. A tap on a heading or the foot opens the section.
+    private func column<Entry: Sendable & Identifiable>(_ column: WidgetColumn<Entry>, section: WidgetLink, @ViewBuilder row: @escaping (WidgetRow<Entry>) -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            FittingRows {
+                ForEach(Array(column.groups.enumerated()), id: \.element.id) { index, group in
+                    let above = index == 0 ? 0 : line * WidgetPlan.gap
+                    Link(destination: section.url) {
+                        Text(group.title)
+                            .font(.footnote.weight(.semibold))
+                            .lineLimit(1)
+                            .widgetAccentable()
+                            .frame(maxWidth: .infinity, minHeight: line, maxHeight: line, alignment: .leading)
+                    }
                     .accessibilityAddTraits(.isHeader)
-                if group.more > 0, group.saysMoreBesideTitle {
-                    quiet("\(group.more) more")
+                    .padding(.top, above)
+                    .layoutValue(key: OneLineHeight.self, value: line + above)
+                    if let note = group.note {
+                        quiet(note)
+                            .layoutValue(key: OneLineHeight.self, value: line)
+                    }
+                    ForEach(Array(group.rows.enumerated()), id: \.element.id) { place, one in
+                        let above = place == 0 ? 0 : line * WidgetPlan.gap
+                        row(one)
+                            .padding(.top, above)
+                            .layoutValue(key: OneLineHeight.self, value: line * (1 + (one.label == nil ? 0 : WidgetPlan.labelHeight)) + above)
+                    }
                 }
             }
-            .frame(height: row)
-            .padding(.top, index == 0 ? 0 : row * WidgetPlan.gap)
-            ForEach(group.items) { one in
-                item(one)
-                    .padding(.leading, Self.indent)
+            .frame(maxHeight: .infinity, alignment: .top)
+            Link(destination: section.url) {
+                quiet(column.footer ?? "")
+                    .frame(height: footerHeight, alignment: .bottom)
             }
-            if let note = group.note {
-                quiet(note)
-                    .padding(.leading, Self.indent)
-            }
-            if group.more > 0, !group.saysMoreBesideTitle {
-                quiet("\(group.more) more")
-                    .padding(.leading, Self.indent)
-            }
+            .accessibilityHidden(column.footer == nil)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private func quiet(_ text: String) -> some View {
         Text(text)
             .font(.footnote)
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
             .foregroundStyle(tone(Theme.secondary, 0.75))
-            .frame(height: row)
+            .frame(maxWidth: .infinity, minHeight: line, alignment: .leading)
     }
 
-    private func eventRow(_ event: AgendaEvent) -> some View {
-        let isNow = CalendarAgenda.timing(of: event, now: entry.date) == .now
-        return Link(destination: WidgetLink.event(event.entry.start).url) {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(AgendaFormat.timeColumn(event.label))
+    private func eventRow(_ row: WidgetRow<AgendaEvent>) -> some View {
+        let isNow = CalendarAgenda.timing(of: row.entry, now: entry.date) == .now
+        return Link(destination: WidgetLink.event(row.id).url) {
+            item(row.entry.entry.title, label: row.label)
+                .background { if isNow { nowMark } }
+        }
+        .accessibilityValue(isNow ? "Happening now" : "")
+    }
+
+    /// A title, on two lines when there is room, over its small gray label.
+    private func item(_ title: String, label: String?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title)
+                .font(.subheadline)
+                .foregroundStyle(tone(Theme.itemInk))
+                .lineLimit(2)
+                .frame(minHeight: line)
+            if let label {
+                Text(label)
                     .font(.caption)
                     .monospacedDigit()
-                    .minimumScaleFactor(0.75)
+                    .lineLimit(1)
                     .foregroundStyle(tone(Theme.secondary, 0.75))
-                    .frame(width: timeWidth, alignment: .leading)
-                Text(event.entry.title)
-                    .font(.footnote)
-                    .lineLimit(2)
-                    .foregroundStyle(tone(Theme.itemInk))
+                    .frame(height: line * WidgetPlan.labelHeight, alignment: .top)
+                    // Takes its line first, so a long title is what gets cut.
+                    .layoutPriority(1)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 1)
-            .frame(minHeight: row)
-            .background { if isNow { nowMark } }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityValue(isNow ? "Happening now" : "")
     }
 
     /// Behind the event happening now: the page's pale slate, or on glass an outline.
@@ -293,39 +296,20 @@ private struct DigestWidgetContent: View {
                 shape.fill(Theme.nowTint)
             }
         }
-        .padding(.horizontal, -5)
-    }
-
-    private func todoRow(_ todo: TodoEntry) -> some View {
-        Link(destination: WidgetLink.todo(todo.id).url) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(todo.title)
-                    .font(.footnote)
-                    .lineLimit(2)
-                    .foregroundStyle(tone(Theme.itemInk))
-                Spacer(minLength: 0)
-                if let note = TodoRules.note(for: todo, now: entry.date) {
-                    Text(note)
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(tone(Theme.secondary, 0.75))
-                        .layoutPriority(1)
-                }
-            }
-            .padding(.vertical, 1)
-            .frame(minHeight: row)
-        }
-        .accessibilityElement(children: .combine)
+        .padding(.horizontal, -7)
+        .padding(.vertical, -1)
     }
 }
 
-/// Rows top to bottom, one line each, with any height left over going to the ones that want a second
-/// line, from the top. Measured in one pass: drawing each arrangement to see which fits costs far more,
-/// and iOS drops an update that takes too much.
-private struct FittingRows: Layout {
-    /// The height of a one-line row.
-    var row: CGFloat
+/// A row's height when its title takes one line.
+private struct OneLineHeight: LayoutValueKey {
+    static let defaultValue: CGFloat = 0
+}
 
+/// Rows top to bottom, one line to a title, with any height left over going to the titles that want a
+/// second line, from the top. Measured in one pass: drawing each arrangement to see which fits costs far
+/// more, and iOS drops an update that takes too much.
+private struct FittingRows: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
         let width = proposal.width ?? 0
         return CGSize(width: width, height: heights(width: width, space: proposal.height, subviews).reduce(0, +))
@@ -341,7 +325,7 @@ private struct FittingRows: Layout {
     }
 
     private func heights(width: CGFloat, space: CGFloat?, _ subviews: Subviews) -> [CGFloat] {
-        var heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: row)).height }
+        var heights = subviews.map { $0[OneLineHeight.self] }
         var room = (space ?? .infinity) - heights.reduce(0, +)
         for (index, subview) in subviews.enumerated() {
             let extra = subview.sizeThatFits(ProposedViewSize(width: width, height: nil)).height - heights[index]
@@ -366,5 +350,13 @@ private struct FittingRows: Layout {
     var entry = DigestProvider.sample()
     let _ = entry.background = .dark
     let _ = entry.showsFiveDays = true
+    entry
+}
+
+#Preview("Evening", as: .systemLarge) {
+    DigestWidget()
+} timeline: {
+    var entry = DigestProvider.sample()
+    let _ = entry.date = Calendar.current.date(bySettingHour: 20, minute: 0, second: 0, of: entry.date) ?? entry.date
     entry
 }

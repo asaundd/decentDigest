@@ -70,6 +70,16 @@ final class ScrollHold {
         scrollBy?(titleTop - wanted)
     }
 
+    /// Brings a row or title reached from the widget near the top of the page, with what comes just
+    /// before it in view, and no further than the page goes.
+    /// - Parameter top: its top, in the page's visible frame.
+    func bringUp(top: CGFloat, below room: CGFloat) {
+        let wanted = top - topInset - room
+        let delta = max(min(wanted, max(0, -overhang)), -(offset + topInset))
+        guard abs(delta) > 1 else { return }
+        scrollBy?(delta)
+    }
+
     func hold() {
         onHold?()
     }

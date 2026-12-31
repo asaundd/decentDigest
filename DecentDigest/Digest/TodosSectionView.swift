@@ -8,6 +8,7 @@ struct TodosSectionView: View {
 
     @Environment(\.openURL) private var openURL
     @Environment(\.scrollHold) private var scrollHold
+    @Environment(\.widgetArrival) private var arrival
     @State private var expandedDays: Set<Date> = []
     @State private var anytimeExpanded = false
     @State private var showsAll = false
@@ -19,6 +20,7 @@ struct TodosSectionView: View {
         VStack(alignment: .leading, spacing: 0) {
             // Reminders ↗ sits on the footer line.
             SectionHeader(title: DigestSection.todos.title)
+                .arrivalSpot(arrival?.link == .todos || (arrivingID != nil && arrivingTodo == nil))
                 .padding(.bottom, Theme.titleToFirstItem - DayHeader.firstTopPadding)
                 .digestRow()
 
@@ -32,6 +34,21 @@ struct TodosSectionView: View {
                 list(now: AppClock.now)
             }
         }
+        // A to-do tapped in the widget opens here, its day filled in so it is sure to show.
+        .onChange(of: arrival, initial: true) {
+            guard let todo = arrivingTodo else { return }
+            if let due = todo.due { expandedDays.insert(Calendar.current.startOfDay(for: due)) }
+            openIDs.insert(todo.id)
+        }
+    }
+
+    private var arrivingID: String? {
+        if case .todo(let id) = arrival?.link { id } else { nil }
+    }
+
+    /// The to-do tapped in the widget, or nil when it has since been checked off or deleted.
+    private var arrivingTodo: TodoEntry? {
+        arrivingID.flatMap { id in model.todos.first { $0.id == id } }
     }
 
     private func list(now: Date) -> some View {
@@ -129,6 +146,7 @@ struct TodosSectionView: View {
         )
         // Rows are full width so a swipe can draw its label at the page's edge.
         .padding(.horizontal, Theme.margin)
+        .arrivalSpot(todo.id == arrivingID, room: 120)
         .id(todo.id)
         // A to-do that leaves is gone at once; one that joins fades in after the slide.
         .transition(HeadlineMotion.transition)

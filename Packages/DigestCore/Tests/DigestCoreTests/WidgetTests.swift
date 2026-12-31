@@ -33,50 +33,106 @@ private func alert(_ name: String, severity: Int, agency: String = "National Wea
     WeatherAlertNotice(name: name, agency: agency, page: URL(string: "https://weatherkit.apple.com/alertDetails?id=1")!, severity: severity)
 }
 
-private func calendarPlan(_ events: [CalendarEntry], now: Date, rows: Double) -> [WidgetGroup<AgendaEvent>] {
-    WidgetPlan.calendar(events, now: now, rows: rows, calendar: utc, locale: us)
+private func calendarPlan(_ events: [CalendarEntry], now: Date, lines: Double = 10) -> WidgetColumn<AgendaEvent> {
+    WidgetPlan.calendar(events, now: now, lines: lines, calendar: utc, locale: us)
 }
 
-private func todoPlan(_ todos: [TodoEntry], rows: Double) -> [WidgetGroup<TodoEntry>] {
-    WidgetPlan.todos(todos, now: at(9), rows: rows, calendar: utc, locale: us)
+private func todoPlan(_ todos: [TodoEntry], now: Date = at(9), tomorrow: Bool = false, lines: Double = 10) -> WidgetColumn<TodoEntry> {
+    WidgetPlan.todos(todos, now: now, showsTomorrow: tomorrow, lines: lines, calendar: utc, locale: us)
+}
+
+private func todo(_ id: String, day: Int? = nil) -> TodoEntry {
+    TodoEntry(id: id, title: id, listName: "", due: day.map { at(0, day: $0) })
+}
+
+private extension WidgetColumn {
+    var titles: [String] { groups.map(\.title) }
+    var labels: [String?] { groups.flatMap(\.rows).map(\.label) }
+}
+
+private func ids(_ column: WidgetColumn<TodoEntry>) -> [String] { column.groups.flatMap(\.rows).map(\.entry.id) }
+private func ids(_ column: WidgetColumn<AgendaEvent>) -> [String] { column.groups.flatMap(\.rows).map(\.entry.entry.id) }
+
+// MARK: Today, or tomorrow
+
+@Test func widgetShowsWhatIsLeftOfToday() {
+    let events = [event("run", at(7), at(8)), event("coffee", at(9), at(10)), event("lunch", at(12), at(13)), event("dentist", at(9, day: 1), at(10, day: 1))]
+    let plan = calendarPlan(events, now: at(9, 41))
+    #expect(plan.titles == ["Today"])
+    #expect(ids(plan) == ["coffee", "lunch"])
+    #expect(plan.labels == ["9:00a", "12:00p"])
+    #expect(plan.footer == "Tomorrow: 1 event")
+}
+
+@Test func widgetTurnsToTomorrowOnceTheDayIsDone() {
+    let holiday = event("holiday", at(0), at(0, day: 1), allDay: true)
+    let lunch = event("lunch", at(12), at(13)), dinner = event("dinner", at(18), at(20))
+    let dentist = event("dentist", at(9, day: 1), at(10, day: 1))
+    // Not in the afternoon, even with nothing left.
+    let quiet = calendarPlan([lunch, dentist], now: at(14))
+    #expect(quiet.titles == ["Today"])
+    #expect(quiet.groups[0].note == "Nothing else today.")
+    #expect(calendarPlan([dentist], now: at(14)).groups[0].note == "Nothing today.")
+    // Not in the evening while something is still to come or going on.
+    #expect(calendarPlan([lunch, dinner, dentist], now: at(17)).titles == ["Today"])
+    #expect(calendarPlan([lunch, dinner, dentist], now: at(19)).titles == ["Today"])
+    let evening = calendarPlan([holiday, lunch, dinner, dentist], now: at(20))
+    #expect(evening.titles == ["Tomorrow"])
+    #expect(ids(evening) == ["dentist"])
+    #expect(evening.footer == nil)
+    #expect(calendarPlan([lunch], now: at(17)).groups[0].note == "Nothing tomorrow.")
+}
+
+@Test func widgetListsOnlyWhatIsDueToday() {
+    let timed = TodoEntry(id: "call", title: "call", listName: "", due: at(15), dueIncludesTime: true)
+    let plan = todoPlan([todo("someday"), todo("later", day: 1), timed, todo("today", day: 0), todo("old", day: -2)])
+    #expect(plan.titles == ["To do"])
+    #expect(ids(plan) == ["old", "today", "call"])
+    #expect(plan.labels == ["Past due", nil, "3:00p"])
+    #expect(plan.footer == nil)
+    #expect(todoPlan([todo("someday")]).groups[0].note == "Nothing due today.")
+}
+
+@Test func openTodosStayInViewWithTomorrows() {
+    let plan = todoPlan([todo("next", day: 1), todo("today", day: 0), todo("old", day: -2), todo("later", day: 2)], now: at(20), tomorrow: true)
+    #expect(plan.titles == ["Still to do", "Tomorrow"])
+    #expect(ids(plan) == ["today", "old", "next"])
+    #expect(plan.labels == ["Today", "Past due", nil])
+    #expect(todoPlan([todo("next", day: 1)], now: at(20), tomorrow: true).titles == ["Tomorrow"])
+    #expect(todoPlan([], now: at(20), tomorrow: true).groups[0].note == "Nothing due tomorrow.")
 }
 
 // MARK: What fits
 
-@Test func widgetLeavesOutEventsThatAreOver() {
-    let events = [event("run", at(7), at(8)), event("coffee", at(9), at(10)), event("lunch", at(12), at(13))]
-    #expect(calendarPlan(events, now: at(9, 41), rows: 10).first?.items.map(\.entry.id) == ["coffee", "lunch"])
+@Test func widgetCountsEventsThatDoNotFit() {
+    let events = (10..<18).map { event("e\($0)", at($0), at($0, 30)) } + [event("dentist", at(9, day: 1), at(10, day: 1))]
+    // The heading takes a line; four events take 1.8 each with 0.25 between.
+    let plan = calendarPlan(events, now: at(9), lines: 8.95)
+    #expect(ids(plan).count == 4)
+    #expect(plan.footer == "4 more events")
+    #expect(ids(calendarPlan(events, now: at(9), lines: 8.9)).count == 3)
 }
 
-@Test func widgetSaysWhenTodayIsDone() {
-    let run = event("run", at(7), at(8))
-    let tomorrow = event("dentist", at(9, day: 1), at(10, day: 1))
-    let groups = calendarPlan([run, tomorrow], now: at(20), rows: 10)
-    #expect(groups.map(\.title) == ["Today", "Tuesday"])
-    #expect(groups[0].note == "Nothing else today.")
-    #expect(calendarPlan([tomorrow], now: at(20), rows: 10)[0].note == "Nothing today.")
+@Test func pastDueLeavesRoomForToday() {
+    let old = (1...5).map { todo("old\($0)", day: -$0) }
+    // Everything fits.
+    #expect(ids(todoPlan(old + [todo("today", day: 0)], lines: 12.3)).count == 6)
+    // Five rows' room: the last past due one gives way.
+    let tight = todoPlan(old + [todo("today", day: 0)], lines: 10.3)
+    #expect(ids(tight).last == "today")
+    #expect(ids(tight).count == 5)
+    #expect(tight.footer == "1 more to do")
+    // Many of each: two past due, then today's as far as they fit.
+    let busy = todoPlan(old + (1...6).map { todo("t\($0)", day: 0) }, lines: 7.6)
+    #expect(ids(busy).prefix(3) == ["old5", "old4", "t1"])
+    #expect(busy.footer == "\(11 - ids(busy).count) more to do")
 }
 
-@Test func widgetCountsTodaysEventsThatDoNotFit() {
-    let events = (10..<18).map { event("e\($0)", at($0), at($0, 30)) }
-    let today = calendarPlan(events, now: at(9), rows: 6)[0]
-    // One row for the name, four events, one for "4 more".
-    #expect(today.items.count == 4)
-    #expect(today.more == 4)
-}
-
-@Test func widgetCountsEveryGroupThatIsCutShort() {
-    let today = TodoEntry(id: "today", title: "Today", listName: "", due: at(0))
-    let someday = (1...3).map { TodoEntry(id: "s\($0)", title: "Someday", listName: "") }
-    // Today takes two rows and Anytime's name 1.2.
-    let two = todoPlan([today] + someday, rows: 5.2)
-    #expect(two.last?.items.count == 1)
-    #expect(two.last?.more == 2)
-    #expect(two.last?.saysMoreBesideTitle == false)
-    let one = todoPlan([today] + someday, rows: 4.2)
-    #expect(one.last?.items.count == 1)
-    #expect(one.last?.more == 2)
-    #expect(one.last?.saysMoreBesideTitle == true)
+@Test func tomorrowsTodosAreNotCrowdedOut() {
+    let open = (1...6).map { todo("t\($0)", day: 0) }
+    let plan = todoPlan(open + [todo("next", day: 1)], now: at(20), tomorrow: true, lines: 8)
+    #expect(plan.titles == ["Still to do", "Tomorrow"])
+    #expect(ids(plan).last == "next")
 }
 
 @Test func fiveDayConditionsStayShort() {
@@ -88,43 +144,6 @@ private func todoPlan(_ todos: [TodoEntry], rows: Double) -> [WidgetGroup<TodoEn
     #expect(short("Mostly cloudy", .cloudy) == "Cloudy")
     #expect(short("Isolated thunderstorms", .storm) == "Storms")
     #expect(short("Heavy rain", .rain) == "Rain")
-}
-
-@Test func widgetNeverShowsADayNameAlone() {
-    let events = [event("a", at(10), at(11)), event("b", at(10, day: 1), at(11, day: 1))]
-    // Today takes two rows; Tuesday needs 2.2 more.
-    #expect(calendarPlan(events, now: at(9), rows: 4.1).count == 1)
-    #expect(calendarPlan(events, now: at(9), rows: 4.2).count == 2)
-}
-
-@Test func widgetLooksFurtherAheadWhenThereIsRoom() {
-    let events = (0..<5).map { event("e\($0)", at(10, day: $0), at(11, day: $0)) }
-    #expect(calendarPlan(events, now: at(9), rows: 30).map(\.title) == ["Today", "Tuesday", "Wednesday", "Thursday", "Friday"])
-    #expect(calendarPlan(events, now: at(9), rows: 7).map(\.title) == ["Today", "Tuesday", "Wednesday"])
-}
-
-@Test func laterDaysNeverPushAnytimeOut() {
-    let dated = (0..<5).map { TodoEntry(id: "d\($0)", title: "Dated", listName: "", due: at(0, day: $0)) }
-    let someday = TodoEntry(id: "someday", title: "Someday", listName: "")
-    // Six groups of one take 6 names, 6 items and 5 gaps: 13 rows.
-    #expect(todoPlan(dated + [someday], rows: 13).map(\.title) == ["To do today", "Tuesday", "Wednesday", "Thursday", "Friday", "Anytime"])
-    #expect(todoPlan(dated + [someday], rows: 12.9).map(\.title) == ["To do today", "Tuesday", "Wednesday", "Anytime"])
-}
-
-@Test func manyPastDueLeaveRoomForToday() {
-    let old = (1...6).map { TodoEntry(id: "old\($0)", title: "Old", listName: "", due: at(0, day: -$0)) }
-    let today = TodoEntry(id: "today", title: "Today", listName: "", due: at(0))
-    let someday = TodoEntry(id: "someday", title: "Someday", listName: "")
-    let groups = todoPlan(old + [today, someday], rows: 12)
-    #expect(groups.map(\.title) == ["Past due", "To do today", "Anytime"])
-    #expect(groups[0].items.count == 2)
-    #expect(groups[0].more == 4)
-}
-
-@Test func widgetSaysWhenThereIsNothingToDo() {
-    let groups = todoPlan([], rows: 10)
-    #expect(groups.count == 1)
-    #expect(groups[0].note == "Nothing to do.")
 }
 
 // MARK: The forecast between fetches
@@ -162,16 +181,15 @@ private func todoPlan(_ todos: [TodoEntry], rows: Double) -> [WidgetGroup<TodoEn
     var alerted = forecast(wet: 16...21)
     alerted.alerts = [alert("Flood Watch", severity: 2), alert("Wind Advisory", severity: 1)]
     let warning = words(alerted, at(9, 41))
-    #expect(warning.title == "Flood Watch +1")
-    #expect(warning.agency == "National Weather Service")
-    #expect(warning.detail == "Rain 4 to 10 pm")
+    // Alerts stay off the Lock Screen.
+    #expect(warning == rain)
 }
 
 // MARK: Updates
 
 @Test func widgetRedrawsAsEventsStartAndEnd() {
     let events = [event("coffee", at(9, 30), at(10, 15)), event("holiday", at(0), at(0, day: 1), allDay: true)]
-    #expect(WidgetTimeline.moments(now: at(9, 41), events: events, hasWeather: false, calendar: utc) == [at(9, 41), at(10, 15), at(0, day: 1)])
+    #expect(WidgetTimeline.moments(now: at(9, 41), events: events, hasWeather: false, calendar: utc) == [at(9, 41), at(10, 15), at(17), at(0, day: 1)])
     let hourly = WidgetTimeline.moments(now: at(9, 41), events: events, hasWeather: true, calendar: utc)
     #expect(Array(hourly.prefix(4)) == [at(9, 41), at(10), at(10, 15), at(11)])
     // Few enough for iOS to draw at once, however full the day.
@@ -235,19 +253,12 @@ private func todoPlan(_ todos: [TodoEntry], rows: Double) -> [WidgetGroup<TodoEn
 }
 
 @Test func widgetLinksSurviveTheTrip() {
-    for link in [WidgetLink.event(at(9, 30)), .todo("A1/B2 &?=+"), .weather] {
+    for link in [WidgetLink.weather, .calendar, .todos, .event("A1:B2@1799500000#1799452800"), .todo("A1/B2 &?=+#")] {
         #expect(WidgetLink(link.url) == link)
     }
-    #expect(WidgetLink(URL(string: "https://example.com/event?at=1")!) == nil)
+    #expect(WidgetLink(URL(string: "https://example.com/event?id=1")!) == nil)
     #expect(WidgetLink(URL(string: "decentdigest://widget/todo")!) == nil)
-}
-
-@Test func alertLinksOpenOnlyApplePages() {
-    let page = URL(string: "https://weatherkit.apple.com/alertDetails/index.html?ids=a,b&lang=en-US")!
-    #expect(WidgetLink(WidgetLink.alert(page).url) == .alert(page))
-    #expect(WidgetLink(WidgetLink.alert(URL(string: "https://example.com/")!).url) == nil)
-    #expect(WidgetLink(WidgetLink.alert(URL(string: "https://notapple.com/")!).url) == nil)
-    #expect(WidgetLink(WidgetLink.alert(URL(string: "http://apple.com/")!).url) == nil)
+    #expect(WidgetLink(URL(string: "decentdigest://widget/alert?page=https://apple.com")!) == nil)
 }
 
 @Test func alertsNameTheWorstFirst() {

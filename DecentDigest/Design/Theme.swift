@@ -35,8 +35,6 @@ enum Theme {
     static let expandedShadow = Color(light: 0x1A1D1E, dark: 0x000000).opacity(0.06)
     /// A pale slate tint behind the event happening now.
     static let nowTint = Color(light: 0xE8E8EE, dark: 0x2A2C33)
-    /// The widget's To do side, a shade off the page, so the two lists read apart without a line.
-    static let widgetPanel = Color(light: 0xF0F0EB, dark: 0x262C2A)
     // The rain strip: dry hours, then rain or snow, stronger where it is heavier.
     static let stripDry = Color(light: 0xE0E3E3, dark: 0x3A4240)
     static let stripLight = Color(light: 0xA9B7C6, dark: 0x5E7085)

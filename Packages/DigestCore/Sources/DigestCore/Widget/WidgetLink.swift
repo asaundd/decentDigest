@@ -1,21 +1,15 @@
 import Foundation
 
-/// Where a tap on the widget goes. iOS always opens a widget's own app first, so the app gets this
-/// address and passes the reader straight on to Calendar, Reminders or Weather.
-public enum WidgetLink: Equatable, Sendable {
-    /// Calendar, at the event's day and time.
-    case event(Date)
-    /// One to-do in Reminders, by its identifier.
-    case todo(String)
+/// Where in Decent digest a tap on a widget goes: a section, with the tapped item open.
+public enum WidgetLink: Hashable, Sendable {
+    /// The weather, with the week open.
     case weather
-    /// Apple's page about a weather alert.
-    case alert(URL)
-
-    /// Apple's page about an alert when there is one, or Weather.
-    public static func weather(alert page: URL?) -> WidgetLink {
-        guard let page, isApplePage(page) else { return .weather }
-        return .alert(page)
-    }
+    case calendar
+    case todos
+    /// One event, by its row's id (`AgendaEvent.id`).
+    case event(String)
+    /// One to-do, by its identifier.
+    case todo(String)
 
     private static let scheme = "decentdigest"
     private static let host = "widget"
@@ -25,17 +19,15 @@ public enum WidgetLink: Equatable, Sendable {
         parts.scheme = Self.scheme
         parts.host = Self.host
         switch self {
-        case .event(let date):
+        case .weather: parts.path = "/weather"
+        case .calendar: parts.path = "/calendar"
+        case .todos: parts.path = "/todos"
+        case .event(let id):
             parts.path = "/event"
-            parts.queryItems = [URLQueryItem(name: "at", value: String(date.timeIntervalSinceReferenceDate))]
+            parts.queryItems = [URLQueryItem(name: "id", value: id)]
         case .todo(let id):
             parts.path = "/todo"
             parts.queryItems = [URLQueryItem(name: "id", value: id)]
-        case .weather:
-            parts.path = "/weather"
-        case .alert(let page):
-            parts.path = "/alert"
-            parts.queryItems = [URLQueryItem(name: "page", value: page.absoluteString)]
         }
         return parts.url ?? URL(string: "\(Self.scheme)://\(Self.host)")!
     }
@@ -43,27 +35,19 @@ public enum WidgetLink: Equatable, Sendable {
     public init?(_ url: URL) {
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               parts.scheme == Self.scheme, parts.host == Self.host else { return nil }
-        let value = parts.queryItems?.first?.value
+        let id = parts.queryItems?.first { $0.name == "id" }?.value
         switch parts.path {
+        case "/weather": self = .weather
+        case "/calendar": self = .calendar
+        case "/todos": self = .todos
         case "/event":
-            guard let seconds = value.flatMap(Double.init), seconds.isFinite else { return nil }
-            self = .event(Date(timeIntervalSinceReferenceDate: seconds))
+            guard let id, !id.isEmpty else { return nil }
+            self = .event(id)
         case "/todo":
-            guard let value, !value.isEmpty else { return nil }
-            self = .todo(value)
-        case "/weather":
-            self = .weather
-        case "/alert":
-            // Anything can open this address, so only Apple's own pages are passed on.
-            guard let page = value.flatMap(URL.init(string:)), Self.isApplePage(page) else { return nil }
-            self = .alert(page)
+            guard let id, !id.isEmpty else { return nil }
+            self = .todo(id)
         default:
             return nil
         }
-    }
-
-    private static func isApplePage(_ page: URL) -> Bool {
-        guard page.scheme == "https", let host = page.host()?.lowercased() else { return false }
-        return host == "apple.com" || host.hasSuffix(".apple.com")
     }
 }

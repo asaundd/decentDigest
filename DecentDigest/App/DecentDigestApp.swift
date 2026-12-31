@@ -100,7 +100,6 @@ struct DecentDigestApp: App {
             guard !isDemo else { return }
             await refresher.refresh(force: force, only: kind)
         })
-        .onOpenURL { WidgetHandoff.open($0) }
     }
 }
 
