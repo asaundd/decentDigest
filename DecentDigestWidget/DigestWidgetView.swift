@@ -100,7 +100,7 @@ private struct DigestWidgetContent: View {
                         .widgetAccentable()
                     VStack(alignment: .leading, spacing: 1) {
                         Text(WeatherRules.todayPhrase(report, now: entry.date))
-                            .font(.callout.weight(.medium))
+                            .font(.subheadline.weight(.medium))
                         Text(WeatherRules.highLow(report.today, unit: unit))
                             .font(.footnote)
                             .monospacedDigit()
@@ -190,8 +190,8 @@ private struct DigestWidgetContent: View {
                 column(WidgetPlan.calendar(events, now: entry.date, lines: lines), section: .calendar) { eventRow($0) }
             }
             if let todos = entry.content.todos {
-                let tomorrow = WidgetPlan.showsTomorrow(events ?? [], now: entry.date)
-                column(WidgetPlan.todos(todos, now: entry.date, showsTomorrow: tomorrow, lines: lines), section: .todos) { row in
+                let span = WidgetPlan.span(events ?? [], now: entry.date)
+                column(WidgetPlan.todos(todos, now: entry.date, span: span, lines: lines), section: .todos) { row in
                     Link(destination: WidgetLink.todo(row.id).url) { item(row.entry.title, label: row.label) }
                 }
             }
@@ -212,8 +212,9 @@ private struct DigestWidgetContent: View {
                 ForEach(Array(column.groups.enumerated()), id: \.element.id) { index, group in
                     let above = index == 0 ? 0 : line * WidgetPlan.gap
                     Link(destination: section.url) {
+                        // Two sizes in all: headings and titles share one, labels and counts the other.
                         Text(group.title)
-                            .font(.footnote.weight(.semibold))
+                            .font(.subheadline.weight(.semibold))
                             .lineLimit(1)
                             .widgetAccentable()
                             .frame(maxWidth: .infinity, minHeight: line, maxHeight: line, alignment: .leading)
@@ -271,7 +272,7 @@ private struct DigestWidgetContent: View {
                 .frame(minHeight: line)
             if let label {
                 Text(label)
-                    .font(.caption)
+                    .font(.footnote)
                     .monospacedDigit()
                     .lineLimit(1)
                     .foregroundStyle(tone(Theme.secondary, 0.75))

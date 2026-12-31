@@ -27,7 +27,7 @@ public enum WidgetTimeline {
     }
 
     /// Now, then each time something on the widget changes: an event starts or ends, a new hour of
-    /// the forecast, the evening (when the widget can turn to tomorrow), a new day.
+    /// the forecast, the evening (when tomorrow can take over), a new day.
     public static func moments(now: Date, events: [CalendarEntry], hasWeather: Bool, calendar: Calendar = .current) -> [Date] {
         let end = now.addingTimeInterval(horizon)
         var times = events.filter { !$0.isAllDay }.flatMap { [$0.start, $0.end] }

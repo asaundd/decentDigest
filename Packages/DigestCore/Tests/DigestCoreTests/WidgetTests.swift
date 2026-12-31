@@ -37,8 +37,8 @@ private func calendarPlan(_ events: [CalendarEntry], now: Date, lines: Double = 
     WidgetPlan.calendar(events, now: now, lines: lines, calendar: utc, locale: us)
 }
 
-private func todoPlan(_ todos: [TodoEntry], now: Date = at(9), tomorrow: Bool = false, lines: Double = 10) -> WidgetColumn<TodoEntry> {
-    WidgetPlan.todos(todos, now: now, showsTomorrow: tomorrow, lines: lines, calendar: utc, locale: us)
+private func todoPlan(_ todos: [TodoEntry], now: Date = at(9), span: WidgetSpan = .today, lines: Double = 10) -> WidgetColumn<TodoEntry> {
+    WidgetPlan.todos(todos, now: now, span: span, lines: lines, calendar: utc, locale: us)
 }
 
 private func todo(_ id: String, day: Int? = nil) -> TodoEntry {
@@ -64,18 +64,24 @@ private func ids(_ column: WidgetColumn<AgendaEvent>) -> [String] { column.group
     #expect(plan.footer == "Tomorrow: 1 event")
 }
 
-@Test func widgetTurnsToTomorrowOnceTheDayIsDone() {
+@Test func tomorrowJoinsOnceTodayIsDone() {
     let holiday = event("holiday", at(0), at(0, day: 1), allDay: true)
     let lunch = event("lunch", at(12), at(13)), dinner = event("dinner", at(18), at(20))
     let dentist = event("dentist", at(9, day: 1), at(10, day: 1))
-    // Not in the afternoon, even with nothing left.
+    // In the afternoon tomorrow comes under what is left of today.
     let quiet = calendarPlan([lunch, dentist], now: at(14))
-    #expect(quiet.titles == ["Today"])
+    #expect(quiet.titles == ["Today", "Tomorrow"])
     #expect(quiet.groups[0].note == "Nothing else today.")
-    #expect(calendarPlan([dentist], now: at(14)).groups[0].note == "Nothing today.")
-    // Not in the evening while something is still to come or going on.
+    #expect(ids(quiet) == ["dentist"])
+    #expect(quiet.footer == nil)
+    #expect(calendarPlan([dentist], now: at(8)).groups[0].note == "Nothing today.")
+    #expect(ids(calendarPlan([holiday, lunch, dentist], now: at(14))) == ["holiday", "dentist"])
+    // Without the room, it is counted instead.
+    #expect(calendarPlan([lunch, dentist], now: at(14), lines: 3).footer == "Tomorrow: 1 event")
+    // Not while something is still to come or going on.
     #expect(calendarPlan([lunch, dinner, dentist], now: at(17)).titles == ["Today"])
     #expect(calendarPlan([lunch, dinner, dentist], now: at(19)).titles == ["Today"])
+    // In the evening it takes over.
     let evening = calendarPlan([holiday, lunch, dinner, dentist], now: at(20))
     #expect(evening.titles == ["Tomorrow"])
     #expect(ids(evening) == ["dentist"])
@@ -83,42 +89,58 @@ private func ids(_ column: WidgetColumn<AgendaEvent>) -> [String] { column.group
     #expect(calendarPlan([lunch], now: at(17)).groups[0].note == "Nothing tomorrow.")
 }
 
-@Test func widgetListsOnlyWhatIsDueToday() {
+@Test func widgetListsWhatIsDueTodayThenAnytime() {
     let timed = TodoEntry(id: "call", title: "call", listName: "", due: at(15), dueIncludesTime: true)
     let plan = todoPlan([todo("someday"), todo("later", day: 1), timed, todo("today", day: 0), todo("old", day: -2)])
-    #expect(plan.titles == ["To do"])
-    #expect(ids(plan) == ["old", "today", "call"])
-    #expect(plan.labels == ["Past due", nil, "3:00p"])
+    #expect(plan.titles == ["To do", "Anytime"])
+    #expect(ids(plan) == ["old", "today", "call", "someday"])
+    #expect(plan.labels == ["Past due", nil, "3:00p", nil])
     #expect(plan.footer == nil)
-    #expect(todoPlan([todo("someday")]).groups[0].note == "Nothing due today.")
+    #expect(todoPlan([todo("someday")]).titles == ["Anytime"])
+    #expect(todoPlan([todo("later", day: 1)]).groups[0].note == "Nothing due today.")
+}
+
+@Test func anytimeTakesOnlyTheRoomLeft() {
+    let someday = (1...4).map { todo("s\($0)") }
+    // The first group takes two lines; Anytime's heading 1.25, then 1 and 1.25 for two of its rows.
+    let some = todoPlan([todo("today", day: 0)] + someday, lines: 5.5)
+    #expect(ids(some) == ["today", "s1", "s2"])
+    #expect(some.footer == "2 more anytime")
+    // Tomorrow's come first.
+    let ahead = todoPlan(someday + [todo("next", day: 1), todo("today", day: 0)], span: .todayAndTomorrow)
+    #expect(ahead.titles == ["To do", "Tomorrow", "Anytime"])
+    // Never while something with a date is left out.
+    let full = todoPlan((1...5).map { todo("t\($0)", day: 0) } + someday, lines: 4.5)
+    #expect(full.titles == ["To do"])
+    #expect(full.footer == "2 more to do")
 }
 
 @Test func openTodosStayInViewWithTomorrows() {
-    let plan = todoPlan([todo("next", day: 1), todo("today", day: 0), todo("old", day: -2), todo("later", day: 2)], now: at(20), tomorrow: true)
+    let plan = todoPlan([todo("next", day: 1), todo("today", day: 0), todo("old", day: -2), todo("later", day: 2)], now: at(20), span: .tomorrow)
     #expect(plan.titles == ["Still to do", "Tomorrow"])
     #expect(ids(plan) == ["today", "old", "next"])
     #expect(plan.labels == ["Today", "Past due", nil])
-    #expect(todoPlan([todo("next", day: 1)], now: at(20), tomorrow: true).titles == ["Tomorrow"])
-    #expect(todoPlan([], now: at(20), tomorrow: true).groups[0].note == "Nothing due tomorrow.")
+    #expect(todoPlan([todo("next", day: 1)], now: at(20), span: .tomorrow).titles == ["Tomorrow"])
+    #expect(todoPlan([], now: at(20), span: .tomorrow).groups[0].note == "Nothing due tomorrow.")
 }
 
 // MARK: What fits
 
 @Test func widgetCountsEventsThatDoNotFit() {
     let events = (10..<18).map { event("e\($0)", at($0), at($0, 30)) } + [event("dentist", at(9, day: 1), at(10, day: 1))]
-    // The heading takes a line; four events take 1.8 each with 0.25 between.
-    let plan = calendarPlan(events, now: at(9), lines: 8.95)
+    // The heading takes a line; four events take 1.9 each with 0.25 between.
+    let plan = calendarPlan(events, now: at(9), lines: 9.35)
     #expect(ids(plan).count == 4)
     #expect(plan.footer == "4 more events")
-    #expect(ids(calendarPlan(events, now: at(9), lines: 8.9)).count == 3)
+    #expect(ids(calendarPlan(events, now: at(9), lines: 9.3)).count == 3)
 }
 
 @Test func pastDueLeavesRoomForToday() {
     let old = (1...5).map { todo("old\($0)", day: -$0) }
     // Everything fits.
-    #expect(ids(todoPlan(old + [todo("today", day: 0)], lines: 12.3)).count == 6)
+    #expect(ids(todoPlan(old + [todo("today", day: 0)], lines: 12.8)).count == 6)
     // Five rows' room: the last past due one gives way.
-    let tight = todoPlan(old + [todo("today", day: 0)], lines: 10.3)
+    let tight = todoPlan(old + [todo("today", day: 0)], lines: 10.6)
     #expect(ids(tight).last == "today")
     #expect(ids(tight).count == 5)
     #expect(tight.footer == "1 more to do")
@@ -130,7 +152,7 @@ private func ids(_ column: WidgetColumn<AgendaEvent>) -> [String] { column.group
 
 @Test func tomorrowsTodosAreNotCrowdedOut() {
     let open = (1...6).map { todo("t\($0)", day: 0) }
-    let plan = todoPlan(open + [todo("next", day: 1)], now: at(20), tomorrow: true, lines: 8)
+    let plan = todoPlan(open + [todo("next", day: 1)], now: at(20), span: .tomorrow, lines: 8)
     #expect(plan.titles == ["Still to do", "Tomorrow"])
     #expect(ids(plan).last == "next")
 }

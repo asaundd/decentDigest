@@ -26,90 +26,135 @@ public struct WidgetColumn<Entry: Sendable & Identifiable>: Sendable {
     public var footer: String?
 }
 
-/// What the Home Screen widget shows: today, until its last event is over in the evening, then tomorrow.
-/// It can't scroll, so rows that don't fit are counted. Heights are in lines, one line being a title's.
+/// How far the Home Screen widget looks: today, then tomorrow as today empties.
+public enum WidgetSpan: Sendable {
+    /// Something with a time is still to come or going on today.
+    case today
+    /// Nothing with a time is left today, so tomorrow joins under it.
+    case todayAndTomorrow
+    /// The same, in the evening: tomorrow takes over.
+    case tomorrow
+}
+
+/// What the Home Screen widget shows. It can't scroll, so rows that don't fit are counted. Heights are in
+/// lines, one line being a title's.
 public enum WidgetPlan {
     /// The height of the label under a title.
-    public static let labelHeight = 0.8
+    public static let labelHeight = 0.9
     /// The space between rows, and above a group after the first.
     public static let gap = 0.25
-    /// From this hour, the widget turns to tomorrow once today's events are over.
+    /// From this hour, tomorrow takes over once today's events are over.
     static let eveningHour = 17
     /// When today's to-dos don't all fit, past due ones take at most this many rows.
     static let mostPastDue = 2
 
-    /// True in the evening, once nothing with a time is left today. All-day events don't hold it back.
-    public static func showsTomorrow(_ events: [CalendarEntry], now: Date, calendar: Calendar = .current) -> Bool {
-        guard calendar.component(.hour, from: now) >= eveningHour else { return false }
-        return CalendarAgenda.events(on: now, from: events, calendar: calendar)
+    /// All-day events never hold tomorrow back.
+    public static func span(_ events: [CalendarEntry], now: Date, calendar: Calendar = .current) -> WidgetSpan {
+        let isDone = CalendarAgenda.events(on: now, from: events, calendar: calendar)
             .allSatisfy { $0.label == .allDay || CalendarAgenda.timing(of: $0, now: now) == .past }
+        guard isDone else { return .today }
+        return calendar.component(.hour, from: now) >= eveningHour ? .tomorrow : .todayAndTomorrow
     }
 
-    /// What is left of today, with a count of tomorrow's events under it, or tomorrow.
+    /// What is left of today, tomorrow, or both. While only today shows, the footer counts tomorrow's events.
     /// - Parameter lines: the room for the headings and rows. The footer has its own.
     public static func calendar(_ events: [CalendarEntry], now: Date, lines: Double, calendar: Calendar = .current, locale: Locale = .current) -> WidgetColumn<AgendaEvent> {
         let today = CalendarAgenda.events(on: now, from: events, calendar: calendar)
         let tomorrow = CalendarAgenda.events(on: dayAfter(now, calendar), from: events, calendar: calendar)
-        let turned = showsTomorrow(events, now: now, calendar: calendar)
-        let left = turned ? tomorrow : today.filter { CalendarAgenda.timing(of: $0, now: now) != .past }
-        let rows = left.map { WidgetRow(entry: $0, label: AgendaFormat.timeColumn($0.label, calendar: calendar, locale: locale)) }
-
-        let shown = fitting(rows, lines: lines - 1)
-        let note = turned ? "Nothing tomorrow." : today.isEmpty ? "Nothing today." : "Nothing else today."
-        let group = WidgetGroup(title: turned ? "Tomorrow" : "Today", rows: Array(rows.prefix(shown)), note: rows.isEmpty ? note : nil)
-        var footer: String?
-        if shown < rows.count {
-            footer = "\(rows.count - shown) more \(plural("event", rows.count - shown))"
-        } else if !turned, !tomorrow.isEmpty {
-            footer = "Tomorrow: \(tomorrow.count) \(plural("event", tomorrow.count))"
+        func rows(_ events: [AgendaEvent]) -> [WidgetRow<AgendaEvent>] {
+            events.map { WidgetRow(entry: $0, label: AgendaFormat.timeColumn($0.label, calendar: calendar, locale: locale)) }
         }
-        return WidgetColumn(groups: [group], footer: footer)
+        let left = rows(today.filter { CalendarAgenda.timing(of: $0, now: now) != .past })
+        let todayGroup = WidgetGroup(title: "Today", rows: left, note: left.isEmpty ? (today.isEmpty ? "Nothing today." : "Nothing else today.") : nil)
+        let tomorrowGroup = WidgetGroup(title: "Tomorrow", rows: rows(tomorrow))
+
+        let groups: [WidgetGroup<AgendaEvent>]
+        switch span(events, now: now, calendar: calendar) {
+        case .today: groups = [todayGroup]
+        case .todayAndTomorrow: groups = [todayGroup, tomorrowGroup]
+        case .tomorrow: groups = [WidgetGroup(title: "Tomorrow", rows: tomorrowGroup.rows, note: tomorrow.isEmpty ? "Nothing tomorrow." : nil)]
+        }
+        let fitted = fit(groups, lines: lines)
+        let more = count(groups) - count(fitted)
+        let showsTomorrow = fitted.contains { $0.title == tomorrowGroup.title }
+        var footer: String?
+        if !showsTomorrow, !tomorrow.isEmpty, count(fitted) == left.count {
+            footer = "Tomorrow: \(tomorrow.count) \(tomorrow.count == 1 ? "event" : "events")"
+        } else if more > 0 {
+            footer = "\(more) more \(more == 1 ? "event" : "events")"
+        }
+        return WidgetColumn(groups: fitted, footer: footer)
     }
 
-    /// Past due, then due today. Once the widget has turned to tomorrow, what is still open from today
-    /// comes first, then past due, then tomorrow's. Undated to-dos and later days stay in the app.
-    public static func todos(_ todos: [TodoEntry], now: Date, showsTomorrow: Bool, lines: Double, calendar: Calendar = .current, locale: Locale = .current) -> WidgetColumn<TodoEntry> {
+    /// Past due, then due today, then tomorrow's when the calendar shows tomorrow. In the evening what is
+    /// still open from today comes before past due. Undated to-dos fill any room left. Later days stay in the app.
+    public static func todos(_ todos: [TodoEntry], now: Date, span: WidgetSpan, lines: Double, calendar: Calendar = .current, locale: Locale = .current) -> WidgetColumn<TodoEntry> {
         let plan = TodoRules.plan(todos, now: now, showAll: true, calendar: calendar)
         func due(_ day: Date) -> [TodoEntry] { plan.days.first { calendar.isDate($0.day, inSameDayAs: day) }?.items ?? [] }
         func timed(_ todo: TodoEntry) -> WidgetRow<TodoEntry> {
             WidgetRow(entry: todo, label: TodoRules.note(for: todo, now: now, calendar: calendar, locale: locale))
         }
         let pastDue = plan.pastDue.map { WidgetRow(entry: $0, label: "Past due") }
-        guard showsTomorrow else {
-            let today = due(now).map(timed)
-            return column([("To do", pastDue + today)], first: pastDue.count, lines: lines, empty: ("To do", "Nothing due today."))
+        let anytime = WidgetGroup(title: "Anytime", rows: plan.anytime.map { WidgetRow(entry: $0) })
+        let tomorrow = WidgetGroup(title: "Tomorrow", rows: due(dayAfter(now, calendar)).map(timed))
+
+        let dated: [WidgetGroup<TodoEntry>]
+        let first: Int
+        switch span {
+        case .today, .todayAndTomorrow:
+            let open = WidgetGroup(title: "To do", rows: pastDue + due(now).map(timed))
+            dated = span == .today ? [open] : [open, tomorrow]
+            first = pastDue.count
+        case .tomorrow:
+            let open = due(now).map { WidgetRow(entry: $0, label: "Today") } + pastDue
+            dated = [WidgetGroup(title: "Still to do", rows: open), tomorrow]
+            first = open.count
         }
-        let open = due(now).map { WidgetRow(entry: $0, label: "Today") } + pastDue
-        let tomorrow = due(dayAfter(now, calendar)).map(timed)
-        return column([("Still to do", open), ("Tomorrow", tomorrow)], first: open.count, lines: lines, empty: ("To do", "Nothing due tomorrow."))
+        guard count(dated) + anytime.rows.count > 0 else {
+            let note = span == .tomorrow ? "Nothing due tomorrow." : "Nothing due today."
+            return WidgetColumn(groups: [WidgetGroup(title: "To do", rows: [], note: note)])
+        }
+        let fitted = fitDated(dated, first: first, lines: lines)
+        let more = count(dated) - count(fitted)
+        if more > 0 { return WidgetColumn(groups: fitted, footer: "\(more) more to do") }
+
+        // Everything with a date shows, so undated ones take the room left.
+        let all = fit(dated + [anytime], lines: lines)
+        let waiting = count(dated) + anytime.rows.count - count(all)
+        return WidgetColumn(groups: all, footer: waiting > 0 ? "\(waiting) more anytime" : nil)
     }
 
     // MARK: Private
 
     /// Fits the groups to the column. The `first` rows come before the rest but never push all of them
     /// out: when not everything fits, they give way until the rest show, down to `mostPastDue`.
-    private static func column(_ groups: [(title: String, rows: [WidgetRow<TodoEntry>])], first: Int, lines: Double, empty: (title: String, note: String)) -> WidgetColumn<TodoEntry> {
-        let total = groups.reduce(0) { $0 + $1.rows.count }
-        guard total > 0 else { return WidgetColumn(groups: [WidgetGroup(title: empty.title, rows: [], note: empty.note)]) }
+    private static func fitDated(_ groups: [WidgetGroup<TodoEntry>], first: Int, lines: Double) -> [WidgetGroup<TodoEntry>] {
+        let rest = count(groups) - first
         var best: [WidgetGroup<TodoEntry>] = []
         for kept in stride(from: first, through: 0, by: -1) {
             // Leaves out the last of the first rows.
             var trimmed = groups
             trimmed[0].rows.removeSubrange(kept..<first)
             best = fit(trimmed, lines: lines)
-            let rest = best.reduce(0) { $0 + $1.rows.count } - kept
-            if rest >= total - first || (kept <= mostPastDue && rest >= 1) { break }
+            let shown = count(best) - kept
+            if shown >= rest || (kept <= mostPastDue && shown >= 1) { break }
         }
-        let more = total - best.reduce(0) { $0 + $1.rows.count }
-        return WidgetColumn(groups: best, footer: more > 0 ? "\(more) more to do" : nil)
+        return best
     }
 
-    private static func fit(_ groups: [(title: String, rows: [WidgetRow<TodoEntry>])], lines: Double) -> [WidgetGroup<TodoEntry>] {
+    /// The groups from the top, as far as they fit. One with no rows and no note is left out.
+    private static func fit<Entry>(_ groups: [WidgetGroup<Entry>], lines: Double) -> [WidgetGroup<Entry>] {
         var left = lines
-        var fitted: [WidgetGroup<TodoEntry>] = []
-        for group in groups where !group.rows.isEmpty {
+        var fitted: [WidgetGroup<Entry>] = []
+        for group in groups where !group.rows.isEmpty || group.note != nil {
             let room = left - 1 - (fitted.isEmpty ? 0 : gap)
-            let shown = fitting(group.rows, lines: room)
+            if group.note != nil {
+                fitted.append(group)
+                left = room - 1
+                continue
+            }
+            // A hair of slack, so rounding never drops a row that fits.
+            let shown = (0...group.rows.count).last { height(group.rows.prefix($0)) <= room + 0.01 } ?? 0
             // A heading with nothing under it says nothing.
             guard shown > 0 else { break }
             fitted.append(WidgetGroup(title: group.title, rows: Array(group.rows.prefix(shown))))
@@ -119,19 +164,15 @@ public enum WidgetPlan {
         return fitted
     }
 
-    /// How many rows fit under a heading, from the top.
-    private static func fitting<Entry>(_ rows: [WidgetRow<Entry>], lines: Double) -> Int {
-        // A hair of slack, so rounding never drops a row that fits.
-        (0...rows.count).last { height(rows.prefix($0)) <= lines + 0.01 } ?? 0
-    }
-
     private static func height<Entry>(_ rows: ArraySlice<WidgetRow<Entry>>) -> Double {
         rows.reduce(0) { $0 + 1 + ($1.label == nil ? 0 : labelHeight) } + gap * Double(max(rows.count - 1, 0))
+    }
+
+    private static func count<Entry>(_ groups: [WidgetGroup<Entry>]) -> Int {
+        groups.reduce(0) { $0 + $1.rows.count }
     }
 
     private static func dayAfter(_ now: Date, _ calendar: Calendar) -> Date {
         calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now.addingTimeInterval(86_400)
     }
-
-    private static func plural(_ noun: String, _ count: Int) -> String { count == 1 ? noun : noun + "s" }
 }
