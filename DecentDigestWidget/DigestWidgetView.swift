@@ -33,8 +33,8 @@ private struct DigestWidgetContent: View {
     var entry: DigestEntry
 
     @Environment(\.widgetRenderingMode) private var renderingMode
-    /// The height of a one-line title.
-    @ScaledMetric(relativeTo: .subheadline) private var line: CGFloat = 20
+    /// The height of a one-line event or to-do title, the same size as the weather sentence.
+    @ScaledMetric(relativeTo: .footnote) private var line: CGFloat = 18
 
     private static let margin: CGFloat = 20
     private static let columnGap: CGFloat = 20
@@ -233,26 +233,23 @@ private struct DigestWidgetContent: View {
         }
         return VStack(alignment: .leading, spacing: 0) {
             FittingRows {
-                ForEach(Array(column.groups.enumerated()), id: \.element.id) { index, group in
-                    let above = index == 0 ? Self.ruleGap : line * WidgetPlan.gap
-                    // Two sizes in all: headings and titles share one, labels and counts the other.
-                    link(section, above: above, Text(group.title)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                        .widgetAccentable()
-                        .frame(maxWidth: .infinity, minHeight: line, maxHeight: line, alignment: .leading))
-                        .accessibilityAddTraits(.isHeader)
-                        .layoutValue(key: OneLineHeight.self, value: line + above)
-                    if let note = group.note {
-                        link(section, quiet(note))
-                            .layoutValue(key: OneLineHeight.self, value: line)
-                    }
-                    ForEach(Array(group.rows.enumerated()), id: \.element.id) { place, one in
-                        let above = place == 0 ? 0 : line * WidgetPlan.gap
-                        let (destination, label) = row(one)
-                        link(destination, above: above, label)
-                            .layoutValue(key: OneLineHeight.self, value: line * (1 + (one.label == nil ? 0 : WidgetPlan.labelHeight)) + above)
-                    }
+                let heading = line * WidgetPlan.headingHeight
+                link(section, above: Self.ruleGap, Text(column.title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .widgetAccentable()
+                    .frame(maxWidth: .infinity, minHeight: heading, maxHeight: heading, alignment: .topLeading))
+                    .accessibilityAddTraits(.isHeader)
+                    .layoutValue(key: OneLineHeight.self, value: heading + Self.ruleGap)
+                if let note = column.note {
+                    link(section, quiet(note))
+                        .layoutValue(key: OneLineHeight.self, value: line)
+                }
+                ForEach(column.rows) { one in
+                    let above = line * one.above
+                    let (destination, label) = row(one)
+                    link(destination, above: above, label)
+                        .layoutValue(key: OneLineHeight.self, value: line * (1 + (one.label == nil ? 0 : WidgetPlan.labelHeight)) + above)
                 }
             }
             // Takes the height its rows need first; the blank space below gets the rest.
@@ -287,7 +284,7 @@ private struct DigestWidgetContent: View {
     private func item(_ title: String, label: String?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title)
-                .font(.subheadline)
+                .font(.footnote)
                 .foregroundStyle(tone(Theme.itemInk))
                 .lineLimit(2)
                 .frame(minHeight: line)

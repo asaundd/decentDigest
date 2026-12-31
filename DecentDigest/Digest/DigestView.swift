@@ -355,7 +355,6 @@ struct DigestView: View {
         showsSettings = false
         showsWeatherSettings = false
         arrival = nil
-        scrollHold.arrivingRowBottom = nil
         // The page as it is now, once the launch or the return from another app has settled: opening
         // fresh would close the item again.
         await reloadAgenda()
@@ -363,6 +362,8 @@ struct DigestView: View {
         while !revealed || !agenda.hasLoaded || leftAt != nil, ContinuousClock.now - start < .seconds(3) {
             try? await Task.sleep(for: .milliseconds(30))
         }
+        // The section scrolls itself, so nothing is left for SwiftUI to go back to.
+        if link != .weather { scrollPosition = ScrollPosition(idType: String.self) }
         arrival = WidgetArrival(link: link)
         if link == .weather {
             withAnimation(.easeInOut(duration: 0.25)) { scrollPosition.scrollTo(edge: .top) }
