@@ -16,6 +16,8 @@ public enum ItemStatus: String, Codable, Sendable, CaseIterable {
     case ignored
     /// Opened, then marked unread again.
     case unread
+    /// Hidden by one of the reader's news filters before they dealt with it.
+    case filtered
     /// Saved for later: moves to Saved and does not expire.
     case saved
 
@@ -23,7 +25,7 @@ public enum ItemStatus: String, Codable, Sendable, CaseIterable {
     public var isActive: Bool {
         switch self {
         case .new, .unread, .read: true
-        case .useful, .notRelevant, .ignored, .saved: false
+        case .useful, .notRelevant, .ignored, .filtered, .saved: false
         }
     }
 

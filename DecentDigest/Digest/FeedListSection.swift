@@ -105,7 +105,7 @@ struct FeedListSection: View {
             .joinFade(waits: !closing.isEmpty)
             .transition(.identity)
             .onAppear {
-                ReadingState.markShown(itemID: entry.item.itemID, sourceID: entry.item.sourceID, in: context)
+                ReadingState.markShown(entry.item, in: context)
             }
         }
 
@@ -334,7 +334,7 @@ struct FeedListSection: View {
             for item in opened {
                 ReadingState.markOpened(itemID: item.itemID, sourceID: item.sourceID, in: context)
             }
-            ReadingState.resolveAll(cleared.map { (itemID: $0.itemID, sourceID: $0.sourceID) }, as: .read, in: context)
+            ReadingState.clearAll(cleared, in: context)
             var still = Transaction()
             still.disablesAnimations = true
             withTransaction(still) {

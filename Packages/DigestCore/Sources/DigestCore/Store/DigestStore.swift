@@ -4,8 +4,8 @@ import SwiftData
 
 /// Builds the app's SwiftData container: one store that syncs through iCloud and one that stays on the device.
 public enum DigestStore {
-    public static var syncedModels: [any PersistentModel.Type] { [Source.self, ItemState.self, SavedItem.self] }
-    public static var localModels: [any PersistentModel.Type] { [FeedItem.self, FetchState.self] }
+    public static var syncedModels: [any PersistentModel.Type] { [Source.self, ItemState.self, SavedItem.self, NewsFilter.self] }
+    public static var localModels: [any PersistentModel.Type] { [FeedItem.self, FetchState.self, PostCount.self] }
 
     public static func makeContainer(inMemory: Bool = false) throws -> ModelContainer {
         let synced = ModelConfiguration(
@@ -56,6 +56,7 @@ public enum DigestStore {
                     durationSeconds: sampleMinutes[entry.id].map { $0 * 60 }
                 ))
             }
+            addSampleHistory(for: Array(sources.values).filter { $0.kind == SourceKind.news.rawValue }, in: context, now: now)
             if let last = sample.news.last, let source = sources[last.sourceName] {
                 context.insert(ItemState(itemID: last.id, sourceID: source.id, status: .read, firstShownAt: now))
             }
@@ -63,6 +64,38 @@ public enum DigestStore {
             return container
         } catch {
             fatalError("Preview container failed: \(error)")
+        }
+    }
+
+    /// A month of made-up reading for Settings › Feed statistics, and one filter. Each site gets
+    /// (posts, opened, saved, marked read, left untouched, filtered).
+    @MainActor
+    private static func addSampleHistory(for sources: [Source], in context: ModelContext, now: Date) {
+        let months = [(52, 24, 4, 9, 8, 0), (18, 11, 2, 3, 1, 0), (96, 9, 0, 40, 22, 6), (30, 12, 1, 6, 6, 0), (64, 5, 1, 21, 17, 3), (9, 6, 1, 1, 0, 0)]
+        context.insert(NewsFilter(query: "video* OR webinar", createdAt: now.addingTimeInterval(-20 * 86_400)))
+        for (source, month) in zip(sources.sorted { $0.title < $1.title }, months) {
+            let fetch = FetchState(sourceID: source.id)
+            fetch.countingSince = now.addingTimeInterval(-60 * 86_400)
+            context.insert(fetch)
+            context.insert(PostCount(sourceID: source.id, day: Calendar.current.startOfDay(for: now.addingTimeInterval(-9 * 86_400)), count: month.0))
+            var number = 0
+            func add(_ count: Int, _ status: ItemStatus, _ change: (ItemState, Date) -> Void) {
+                for _ in 0..<count {
+                    number += 1
+                    let shown = now.addingTimeInterval(-Double(8 + number % 20) * 86_400 + Double(number))
+                    let state = ItemState(itemID: "history-\(source.id)-\(number)", sourceID: source.id, status: status, firstShownAt: shown)
+                    change(state, shown.addingTimeInterval(3_600))
+                    context.insert(state)
+                }
+            }
+            add(month.1, .read) { $0.openedAt = $1 }
+            add(month.2, .read) { $0.savedAt = $1 }
+            add(month.3, .read) { $0.resolvedAt = $1 }
+            add(month.4, .ignored) { $0.resolvedAt = $1 }
+            add(month.5, .filtered) { state, date in
+                state.filteredAt = date
+                state.filterQuery = "video* OR webinar"
+            }
         }
     }
 
