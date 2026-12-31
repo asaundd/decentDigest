@@ -203,7 +203,7 @@ private struct DigestWidgetContent: View {
             if let todos {
                 let span = WidgetPlan.span(events ?? [], now: entry.date)
                 column(WidgetPlan.todos(todos, now: entry.date, span: span, lines: lines), section: .todos, leading: events == nil ? Self.margin : inner, trailing: Self.margin) { row in
-                    (WidgetLink.todo(row.id), item(row.entry.title, label: row.label))
+                    (WidgetLink.todo(row.id), item(row.entry.title, time: row.time))
                 }
             }
             if events == nil, todos == nil {
@@ -234,11 +234,17 @@ private struct DigestWidgetContent: View {
         return VStack(alignment: .leading, spacing: 0) {
             FittingRows {
                 let heading = line * WidgetPlan.headingHeight
-                link(section, above: Self.ruleGap, Text(column.title)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                    .widgetAccentable()
-                    .frame(maxWidth: .infinity, minHeight: heading, maxHeight: heading, alignment: .topLeading))
+                link(section, above: Self.ruleGap, HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(column.title)
+                        .font(.subheadline.weight(.semibold))
+                        .widgetAccentable()
+                        .layoutPriority(1)
+                    Spacer(minLength: 0)
+                    if let aside = column.aside { small(aside) }
+                }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: heading, maxHeight: heading, alignment: .topLeading))
+                    .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isHeader)
                     .layoutValue(key: OneLineHeight.self, value: heading + Self.ruleGap)
                 if let note = column.note {
@@ -248,16 +254,26 @@ private struct DigestWidgetContent: View {
                 ForEach(column.rows) { one in
                     let above = line * one.above
                     let (destination, label) = row(one)
-                    link(destination, above: above, label)
-                        .layoutValue(key: OneLineHeight.self, value: line * (1 + (one.label == nil ? 0 : WidgetPlan.labelHeight)) + above)
+                    if let name = one.section {
+                        let height = line * WidgetPlan.sectionHeight
+                        link(section, above: above, groupLabel(name)
+                            .frame(minHeight: height, maxHeight: height, alignment: .top))
+                            .accessibilityAddTraits(.isHeader)
+                            .layoutValue(key: OneLineHeight.self, value: height + above)
+                        link(destination, label)
+                            .layoutValue(key: OneLineHeight.self, value: line)
+                    } else {
+                        link(destination, above: above, label)
+                            .layoutValue(key: OneLineHeight.self, value: line + above)
+                    }
                 }
             }
             // Takes the height its rows need first; the blank space below gets the rest.
             .layoutPriority(1)
             link(section, Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity))
                 .accessibilityHidden(true)
-            link(section, below: Self.margin, quiet(column.footer ?? "")
-                .frame(height: footerHeight, alignment: .bottom))
+            link(section, below: Self.margin, small(column.footer ?? "")
+                .frame(maxWidth: .infinity, minHeight: footerHeight, maxHeight: footerHeight, alignment: .bottomLeading))
                 .accessibilityHidden(column.footer == nil)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -272,36 +288,50 @@ private struct DigestWidgetContent: View {
             .frame(maxWidth: .infinity, minHeight: line, alignment: .leading)
     }
 
+    /// A group's name, a count, or a time: smaller than the titles, in gray.
+    private func small(_ text: String) -> some View {
+        Text(text)
+            .font(.caption2)
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+            .foregroundStyle(tone(Theme.secondary, 0.75))
+    }
+
+    /// Between groups: the next one's name, then a thin line to the column's edge.
+    private func groupLabel(_ name: String) -> some View {
+        HStack(spacing: 6) {
+            small(name)
+            Rectangle()
+                .fill(tone(Theme.rule, 0.3))
+                .frame(height: 1)
+        }
+    }
+
     private func eventRow(_ row: WidgetRow<AgendaEvent>) -> (WidgetLink, some View) {
         let isNow = CalendarAgenda.timing(of: row.entry, now: entry.date) == .now
-        let label = item(row.entry.entry.title, label: row.label)
+        let label = item(row.entry.entry.title, time: row.time)
             .background { if isNow { nowMark } }
             .accessibilityValue(isNow ? "Happening now" : "")
         return (.event(row.id), label)
     }
 
-    /// A title, on two lines when there is room, over its small gray label.
-    private func item(_ title: String, label: String?) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title)
-                .font(.footnote)
-                .foregroundStyle(tone(Theme.itemInk))
-                .lineLimit(2)
-                .frame(minHeight: line)
-            if let label {
-                Text(label)
-                    .font(.footnote)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .foregroundStyle(tone(Theme.secondary, 0.75))
-                    .frame(height: line * WidgetPlan.labelHeight, alignment: .top)
-                    // Takes its line first, so a long title is what gets cut.
-                    .layoutPriority(1)
-            }
+    /// A title, on two lines when there is room, after its time in small gray.
+    private func item(_ title: String, time: String?) -> some View {
+        var text = Text(title)
+        if let time {
+            let lead = Text("\(time)\u{2002}")
+                .font(.caption2)
+                .monospacedDigit()
+                .foregroundStyle(tone(Theme.secondary, 0.75))
+            text = Text("\(lead)\(text)")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        return text
+            .font(.footnote)
+            .foregroundStyle(tone(Theme.itemInk))
+            .lineLimit(2)
+            .frame(maxWidth: .infinity, minHeight: line, alignment: .leading)
+            .contentShape(Rectangle())
     }
 
     /// Behind the event happening now: the page's pale slate, or on glass an outline.
