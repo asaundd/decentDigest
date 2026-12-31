@@ -17,6 +17,10 @@ public actor FeedStore {
         // Records that iCloud brought in twice are folded together first, so a feed followed
         // on two devices is fetched once.
         _ = try? SyncDuplicates.merge(in: modelContext)
+        // Filters may have changed on another device.
+        NewsFilters.apply(in: modelContext, now: now)
+        startCounting(now: now)
+        try? modelContext.save()
         let jobs: [Job]
         do {
             jobs = try dueJobs(force: force, kind: kind, now: now)
@@ -39,6 +43,8 @@ public actor FeedStore {
                 case .failure(let error): if Connectivity.isOffline(error) { offline += 1 }
                 }
                 store(result, for: job, now: now)
+                // Before the save, so an item a filter hides never shows for a moment.
+                if job.kind == .news { NewsFilters.apply(to: job.sourceID, in: modelContext, now: now) }
                 // Save per feed so headlines appear as each feed arrives.
                 try? modelContext.save()
                 if let next = queue.next() {
@@ -70,8 +76,11 @@ public actor FeedStore {
         if !expired.isEmpty {
             let expiredIDs = Set(expired.map(\.itemID))
             let undatedIDs = Set(expired.filter(\.undated).map(\.itemID))
+            let items = Dictionary(expired.map { ($0.itemID, $0) }, uniquingKeysWith: { first, _ in first })
             let saved = keepsHistory ? [] : Set(try modelContext.fetch(FetchDescriptor<SavedItem>()).map(\.itemID))
             for state in try modelContext.fetch(FetchDescriptor<ItemState>()) where expiredIDs.contains(state.itemID) {
+                // The last chance to note what the item was, for records from earlier builds.
+                if let item = items[state.itemID] { state.describe(item) }
                 if !keepsHistory, !undatedIDs.contains(state.itemID), !saved.contains(state.itemID) {
                     modelContext.delete(state)
                 } else if state.resolvedAt == nil, state.status.isUnread {
@@ -80,6 +89,10 @@ public actor FeedStore {
                 }
             }
             for item in expired { modelContext.delete(item) }
+        }
+        let counted = FeedStats.start(now: now)
+        for count in try modelContext.fetch(FetchDescriptor<PostCount>(predicate: #Predicate { $0.day < counted })) {
+            modelContext.delete(count)
         }
         try pruneHistory(now: now)
         try modelContext.save()
@@ -96,9 +109,19 @@ public actor FeedStore {
         guard !old.isEmpty else { return }
         let saved = Set(try modelContext.fetch(FetchDescriptor<SavedItem>()).map(\.itemID))
         for state in old where !saved.contains(state.itemID) && state.status != .saved {
-            let last = [state.firstShownAt, state.openedAt, state.readInDepthAt, state.resolvedAt].compactMap { $0 }.max() ?? .distantPast
+            let last = [state.firstShownAt, state.openedAt, state.readInDepthAt, state.savedAt, state.resolvedAt, state.filteredAt].compactMap { $0 }.max() ?? .distantPast
             if last < cutoff { modelContext.delete(state) }
         }
+    }
+
+    /// Stores a feed's text as if it had just been fetched.
+    func storeForTesting(_ feed: String, sourceID: String, feedURL: String, now: Date) {
+        guard let parsed = try? FeedParser.parse(Data(feed.utf8)) else { return }
+        startCounting(now: now)
+        let job = Job(sourceID: sourceID, kind: .news, feedURL: feedURL)
+        store(.success(.fetched(parsed, etag: nil, lastModified: nil)), for: job, now: now)
+        NewsFilters.apply(to: sourceID, in: modelContext, now: now)
+        try? modelContext.save()
     }
 
     // MARK: Private
@@ -159,6 +182,7 @@ public actor FeedStore {
             // A missing connection says nothing about the feed, so only real failures count.
             if !Connectivity.isOffline(error) { state.failureCount += 1 }
         case .success(.notModified):
+            state.lastAnsweredAt = now
             state.lastError = nil
             state.failureCount = 0
         case .success(.fetched(let feed, let etag, let lastModified)):
@@ -166,6 +190,9 @@ public actor FeedStore {
             state.lastModified = lastModified
             state.lastError = nil
             state.failureCount = 0
+            let lastAnswered = state.lastAnsweredAt
+            state.lastAnsweredAt = now
+            if state.countingSince == nil { state.countingSince = now }
             let backfillCutoff: Date
             if let existing = state.backfillCutoff {
                 backfillCutoff = existing
@@ -178,7 +205,18 @@ public actor FeedStore {
                 state.backfillCutoff = backfillCutoff
                 removeUntouchedItems(sourceID: job.sourceID, before: backfillCutoff)
             }
-            insert(feed.items, sourceID: job.sourceID, feedURL: job.feedURL, notBefore: backfillCutoff, now: now)
+            let added = insert(feed.items, sourceID: job.sourceID, feedURL: job.feedURL, notBefore: backfillCutoff, now: now)
+            var dates = added
+            if let lastAnswered {
+                // Posts from since the last visit that are already too old to show: a week or more away.
+                let expiry = NewsRules.expiryCutoff(now: now)
+                dates += feed.items.compactMap(\.published).filter { $0 < expiry && $0 > lastAnswered && $0 >= backfillCutoff }
+            }
+            if job.kind == .news {
+                count(dates, sourceID: job.sourceID)
+                // A new site's first items can be from before it was followed.
+                if let oldest = dates.min(), let since = state.countingSince, oldest < since { state.countingSince = oldest }
+            }
         }
     }
 
@@ -193,7 +231,38 @@ public actor FeedStore {
         }
     }
 
-    private func insert(_ items: [ParsedItem], sourceID: String, feedURL: String, notBefore backfillCutoff: Date, now: Date) {
+    /// Starts the post count for feeds followed before this device kept one, from the items it still has:
+    /// everything they posted in the last week.
+    private func startCounting(now: Date) {
+        let uncounted = ((try? modelContext.fetch(FetchDescriptor<FetchState>())) ?? []).filter { $0.countingSince == nil && $0.backfillCutoff != nil }
+        guard !uncounted.isEmpty else { return }
+        let news = Set(((try? modelContext.fetch(FetchDescriptor<Source>())) ?? []).filter { $0.kind == SourceKind.news.rawValue }.map(\.id))
+        for state in uncounted where news.contains(state.sourceID) {
+            let sourceID = state.sourceID
+            let items = (try? modelContext.fetch(FetchDescriptor<FeedItem>(predicate: #Predicate { $0.sourceID == sourceID }))) ?? []
+            count(items.map(\.publishedAt), sourceID: sourceID)
+            state.countingSince = max(NewsRules.expiryCutoff(now: now), state.backfillCutoff ?? now)
+        }
+    }
+
+    private func count(_ dates: [Date], sourceID: String) {
+        guard !dates.isEmpty else { return }
+        let existing = (try? modelContext.fetch(FetchDescriptor<PostCount>(predicate: #Predicate { $0.sourceID == sourceID }))) ?? []
+        var byDay = Dictionary(existing.map { ($0.day, $0) }, uniquingKeysWith: { first, _ in first })
+        for (day, posts) in Dictionary(grouping: dates, by: { Calendar.current.startOfDay(for: $0) }) {
+            if let known = byDay[day] {
+                known.count += posts.count
+            } else {
+                let new = PostCount(sourceID: sourceID, day: day, count: posts.count)
+                modelContext.insert(new)
+                byDay[day] = new
+            }
+        }
+    }
+
+    /// Stores the items not stored yet, and returns the dates they came out.
+    private func insert(_ items: [ParsedItem], sourceID: String, feedURL: String, notBefore backfillCutoff: Date, now: Date) -> [Date] {
+        var added: [Date] = []
         let cutoff = max(NewsRules.expiryCutoff(now: now), backfillCutoff)
         let descriptor = FetchDescriptor<FeedItem>(predicate: #Predicate { $0.sourceID == sourceID })
         var known = Dictionary(((try? modelContext.fetch(descriptor)) ?? []).map { ($0.itemID, $0) }, uniquingKeysWith: { first, _ in first })
@@ -206,6 +275,7 @@ public actor FeedStore {
                 if existing.fullText == nil, let fullText = item.fullText { existing.fullText = fullText }
                 if existing.author == nil, let author = item.author { existing.author = author }
                 if existing.durationSeconds == nil, let duration = item.durationSeconds { existing.durationSeconds = duration }
+                if existing.tags == nil, !item.tags.isEmpty { existing.tags = item.tags.joined(separator: "\n") }
                 if existing.guid == nil, let guid = item.guid { existing.guid = guid }
                 continue
             }
@@ -226,9 +296,12 @@ public actor FeedStore {
                 guid: item.guid
             )
             feedItem.undated = item.published == nil
+            feedItem.tags = item.tags.isEmpty ? nil : item.tags.joined(separator: "\n")
             modelContext.insert(feedItem)
             known[itemID] = feedItem
+            added.append(feedItem.publishedAt)
         }
+        return added
     }
 }
 #endif

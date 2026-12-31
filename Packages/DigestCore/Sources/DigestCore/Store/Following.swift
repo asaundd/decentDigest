@@ -31,12 +31,13 @@ public enum Following {
         return sources.contains { key(for: $0.feedURL) == wanted }
     }
 
-    public static func follow(_ feed: Feed, in context: ModelContext) {
+    /// - Parameter id: the source's earlier id, to pick up its reading history where it left off.
+    public static func follow(_ feed: Feed, id: String? = nil, in context: ModelContext) {
         let wanted = key(for: feed.feedURL)
         let kind = feed.kind.rawValue
         let existing = (try? context.fetch(FetchDescriptor<Source>(predicate: #Predicate { $0.kind == kind }))) ?? []
         guard !existing.contains(where: { key(for: $0.feedURL) == wanted }) else { return }
-        context.insert(Source(
+        let source = Source(
             kind: feed.kind,
             feedURL: feed.feedURL,
             siteURL: feed.siteURL,
@@ -44,7 +45,9 @@ public enum Following {
             category: feed.category,
             sortOrder: (existing.map(\.sortOrder).max() ?? -1) + 1,
             appleID: feed.appleID
-        ))
+        )
+        if let id { source.id = id }
+        context.insert(source)
         try? context.save()
     }
 
@@ -59,6 +62,12 @@ public enum Following {
             for item in items { context.delete(item) }
             let fetches = (try? context.fetch(FetchDescriptor<FetchState>(predicate: #Predicate { $0.sourceID == sourceID }))) ?? []
             for fetch in fetches { context.delete(fetch) }
+            let counts = (try? context.fetch(FetchDescriptor<PostCount>(predicate: #Predicate { $0.sourceID == sourceID }))) ?? []
+            for count in counts { context.delete(count) }
+            // The history outlives the source, so it keeps the name.
+            for state in (try? context.fetch(FetchDescriptor<ItemState>(predicate: #Predicate { $0.sourceID == sourceID }))) ?? [] {
+                state.sourceTitle = source.title
+            }
             context.delete(source)
         }
         try? context.save()

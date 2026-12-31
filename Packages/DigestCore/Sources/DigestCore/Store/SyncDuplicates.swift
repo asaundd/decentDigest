@@ -13,7 +13,8 @@ public enum SyncDuplicates {
         let sources = try mergeSources(in: context)
         let states = try mergeItemStates(in: context)
         let saved = try mergeSavedItems(in: context)
-        let changed = sources || states || saved
+        let filters = try mergeFilters(in: context)
+        let changed = sources || states || saved || filters
         if changed { try context.save() }
         return changed
     }
@@ -66,6 +67,14 @@ public enum SyncDuplicates {
                 fetch.sourceID = newID
             }
         }
+        // Both counted the same feed, so only one count is kept: the one that goes with the fetch state.
+        for count in try context.fetch(FetchDescriptor<PostCount>(predicate: #Predicate { $0.sourceID == oldID })) {
+            if keeperHasFetch {
+                context.delete(count)
+            } else {
+                count.sourceID = newID
+            }
+        }
     }
 
     // MARK: Reading records
@@ -84,6 +93,15 @@ public enum SyncDuplicates {
                 keeper.firstShownAt = earliest(keeper.firstShownAt, extra.firstShownAt)
                 keeper.openedAt = earliest(keeper.openedAt, extra.openedAt)
                 keeper.readInDepthAt = earliest(keeper.readInDepthAt, extra.readInDepthAt)
+                keeper.savedAt = earliest(keeper.savedAt, extra.savedAt)
+                keeper.clearedAt = earliest(keeper.clearedAt, extra.clearedAt)
+                keeper.sourceTitle = keeper.sourceTitle ?? extra.sourceTitle
+                if keeper.title == nil {
+                    keeper.title = extra.title
+                    keeper.link = extra.link
+                    keeper.summary = extra.summary
+                    keeper.publishedAt = extra.publishedAt
+                }
                 context.delete(extra)
             }
             changed = true
@@ -110,7 +128,9 @@ public enum SyncDuplicates {
         case .saved: 4
         case .read: 3
         case .unread: 2
-        case .new: 1
+        // Anything the reader did beats a filter.
+        case .filtered: 1
+        case .new: 0
         }
     }
 
@@ -119,6 +139,21 @@ public enum SyncDuplicates {
         case let (x?, y?): min(x, y)
         default: a ?? b
         }
+    }
+
+    // MARK: Filters
+
+    /// One filter per search and feed: the one written first stays.
+    static func mergeFilters(in context: ModelContext) throws -> Bool {
+        let all = try context.fetch(FetchDescriptor<NewsFilter>())
+        let groups = Dictionary(grouping: all) { "\($0.feedKey ?? "")\n\($0.query)" }
+        var changed = false
+        for group in groups.values where group.count > 1 {
+            let ordered = group.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
+            for extra in ordered.dropFirst() { context.delete(extra) }
+            changed = true
+        }
+        return changed
     }
 
     // MARK: Saved items

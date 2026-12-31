@@ -16,8 +16,10 @@ public struct ParsedItem: Sendable, Hashable {
     public var published: Date?
     /// A podcast episode's length, from `<itunes:duration>`.
     public var durationSeconds: Int?
+    /// The categories the site gave the item, for filters.
+    public var tags: [String]
 
-    public init(guid: String? = nil, link: String? = nil, title: String, summary: String? = nil, fullText: String? = nil, author: String? = nil, published: Date? = nil, durationSeconds: Int? = nil) {
+    public init(guid: String? = nil, link: String? = nil, title: String, summary: String? = nil, fullText: String? = nil, author: String? = nil, published: Date? = nil, durationSeconds: Int? = nil, tags: [String] = []) {
         self.guid = guid
         self.link = link
         self.title = title
@@ -26,6 +28,7 @@ public struct ParsedItem: Sendable, Hashable {
         self.author = author
         self.published = published
         self.durationSeconds = durationSeconds
+        self.tags = tags
     }
 
     /// The value `ItemID` hashes: the guid, then the link, then the title plus date.
@@ -58,6 +61,8 @@ public enum FeedParser {
     /// The most text kept from any one element, in bytes, before it is cleaned: well past the longest
     /// full post, so a hostile or broken feed can't fill memory.
     static let fieldLimit = 400_000
+    /// An item keeps at most this many of its categories.
+    static let maxTags = 20
     /// A feed keeps at most this many items, the newest. Real feeds send 10 to 100.
     public static let maxItems = 200
 
@@ -146,6 +151,8 @@ public enum FeedParser {
                 if rel == "alternate", current.link == nil, let href = attributes["href"] {
                     current.link = href
                 }
+            } else if let current, isAtom, name == "category", let tag = attributes["label"] ?? attributes["term"] {
+                current.add(tag: tag)
             }
         }
 
@@ -208,6 +215,8 @@ public enum FeedParser {
             case "pubdate", "published", "dc:date": if current.published == nil { current.published = FeedDate.parse(value) }
             case "updated": if current.updated == nil { current.updated = FeedDate.parse(value) }
             case "author", "dc:creator", "itunes:author": if current.author == nil, !value.isEmpty { current.author = value }
+            case "category" where !isAtom: current.add(tag: value)
+            case "dc:subject": current.add(tag: value)
             case "itunes:summary": if current.itunesSummary == nil, !value.isEmpty { current.itunesSummary = value }
             case "itunes:duration": if current.duration == nil { current.duration = PodcastRules.durationSeconds(value) }
             default: break
@@ -226,6 +235,13 @@ public enum FeedParser {
         var updated: Date?
         var itunesSummary: String?
         var duration: Int?
+        var tags: [String] = []
+
+        func add(tag: String) {
+            let clean = HTMLText.plain(tag, limit: 100)
+            guard !clean.isEmpty, tags.count < FeedParser.maxTags, !tags.contains(clean) else { return }
+            tags.append(clean)
+        }
 
         func build() -> ParsedItem? {
             let cleanTitle = HTMLText.plain(title, limit: FeedParser.titleLimit)
@@ -244,7 +260,8 @@ public enum FeedParser {
                 fullText: fullText,
                 author: author.flatMap { FeedParser.authorName(HTMLText.plain($0)) },
                 published: published ?? updated,
-                durationSeconds: duration
+                durationSeconds: duration,
+                tags: tags
             )
         }
     }

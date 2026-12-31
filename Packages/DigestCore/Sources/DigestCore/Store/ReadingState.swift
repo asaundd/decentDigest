@@ -5,9 +5,17 @@ import SwiftData
 /// Records what the reader does with a headline. Runs on the view's context so the list updates at once.
 public enum ReadingState {
     /// Notes the first time an item is shown, so an item that expires untouched can be marked ignored.
-    public static func markShown(itemID: String, sourceID: String, in context: ModelContext, now: Date = AppClock.now) {
-        guard state(for: itemID, in: context) == nil else { return }
-        context.insert(ItemState(itemID: itemID, sourceID: sourceID, status: .new, firstShownAt: now))
+    public static func markShown(_ item: FeedItem, in context: ModelContext, now: Date = AppClock.now) {
+        if let state = state(for: item.itemID, in: context) {
+            // A record from an earlier build, or an item a filter hid and then let go.
+            var changed = state.describe(item)
+            if state.firstShownAt == nil { state.firstShownAt = now; changed = true }
+            if changed { try? context.save() }
+            return
+        }
+        let state = ItemState(itemID: item.itemID, sourceID: item.sourceID, status: .new, firstShownAt: now)
+        state.describe(item)
+        context.insert(state)
         try? context.save()
     }
 
@@ -20,7 +28,7 @@ public enum ReadingState {
         try? context.save()
     }
 
-    /// ✓ Read or Clear all: the item leaves its list, or Saved if it was saved.
+    /// ✓ Read: the item leaves its list, or Saved if it was saved.
     public static func resolve(itemID: String, sourceID: String, as status: ItemStatus, in context: ModelContext, now: Date = AppClock.now) {
         let state = stateOrNew(itemID: itemID, sourceID: sourceID, in: context, now: now)
         state.status = status
@@ -32,9 +40,9 @@ public enum ReadingState {
         try? context.save()
     }
 
-    /// Clear all: resolves many items with one fetch and one save, so hundreds take a moment rather
+    /// Clear all: marks many items read with one fetch and one save, so hundreds take a moment rather
     /// than seconds.
-    public static func resolveAll(_ items: [(itemID: String, sourceID: String)], as status: ItemStatus, in context: ModelContext, now: Date = AppClock.now) {
+    public static func clearAll(_ items: [FeedItem], in context: ModelContext, now: Date = AppClock.now) {
         guard !items.isEmpty else { return }
         let ids = Array(Set(items.map(\.itemID)))
         let existing = (try? context.fetch(FetchDescriptor<ItemState>(predicate: #Predicate { ids.contains($0.itemID) }))) ?? []
@@ -51,8 +59,10 @@ public enum ReadingState {
                 context.insert(state)
                 byID[item.itemID] = state
             }
-            state.status = status
+            state.describe(item)
+            state.status = .read
             state.resolvedAt = now
+            state.clearedAt = now
         }
         for saved in (try? context.fetch(FetchDescriptor<SavedItem>(predicate: #Predicate { ids.contains($0.itemID) }))) ?? [] {
             context.delete(saved)
@@ -63,7 +73,9 @@ public enum ReadingState {
     /// Moves a headline or episode to Saved, where it stays until the reader marks it.
     public static func save(_ item: FeedItem, sourceTitle: String, kind: SourceKind = .news, in context: ModelContext, now: Date = AppClock.now) {
         let state = stateOrNew(itemID: item.itemID, sourceID: item.sourceID, in: context, now: now)
+        state.describe(item)
         state.status = .saved
+        state.savedAt = now
         let itemID = item.itemID
         let existing = (try? context.fetchCount(FetchDescriptor<SavedItem>(predicate: #Predicate { $0.itemID == itemID }))) ?? 0
         if existing == 0 {
@@ -85,7 +97,7 @@ public enum ReadingState {
         try? context.save()
     }
 
-    /// Clears the reading history. Saved items stay, with their state. Headlines and episodes the
+    /// Clears the reading history and the post counts behind Feed statistics. Saved items stay, with their state. Headlines and episodes the
     /// reader already dealt with leave the device's cache too. So that the next refresh doesn't add
     /// them again as new, each feed starts over from now, as when it was first followed: items
     /// published before the history was cleared are never added again.
@@ -94,7 +106,7 @@ public enum ReadingState {
         let states = (try? context.fetch(FetchDescriptor<ItemState>())) ?? []
         var dealtWith: Set<String> = []
         for state in states where !saved.contains(state.itemID) {
-            if !state.status.isActive || state.openedAt != nil { dealtWith.insert(state.itemID) }
+            if !state.status.isActive && state.status != .filtered || state.openedAt != nil { dealtWith.insert(state.itemID) }
             context.delete(state)
         }
         if !dealtWith.isEmpty {
@@ -104,7 +116,11 @@ public enum ReadingState {
         }
         for fetch in (try? context.fetch(FetchDescriptor<FetchState>())) ?? [] {
             fetch.backfillCutoff = max(fetch.backfillCutoff ?? now, now)
+            fetch.countingSince = now
         }
+        for count in (try? context.fetch(FetchDescriptor<PostCount>())) ?? [] { context.delete(count) }
+        // Filters still hide what they hid, with fresh records.
+        NewsFilters.apply(in: context, now: now)
         try? context.save()
     }
 

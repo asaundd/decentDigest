@@ -16,6 +16,7 @@ struct SettingsView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.modelContext) private var context
     @Query(sort: \Source.sortOrder) private var sources: [Source]
+    @Query private var filters: [NewsFilter]
     @State private var confirmsStartOver = false
     @State private var confirmsDeleteAll = false
     @State private var deletedAll = false
@@ -23,7 +24,7 @@ struct SettingsView: View {
     @State private var showsFeedbackAddress = false
 
     enum Page: Hashable {
-        case weather, calendar, todos, news, podcasts, sync, history
+        case weather, calendar, todos, news, podcasts, filters, sync, history, statistics
     }
 
     var body: some View {
@@ -52,6 +53,10 @@ struct SettingsView: View {
                     SettingsDivider()
                     SettingsRow(title: "News", value: count(of: .news, shown: preferences.isShown(.news), one: "site", many: "sites"), page: .news)
                     SettingsDivider()
+                    if preferences.isShown(.news) {
+                        SettingsRow(title: "News filters", value: filters.isEmpty ? "None" : "\(filters.count) \(filters.count == 1 ? "filter" : "filters")", page: .filters)
+                        SettingsDivider()
+                    }
                     SettingsRow(title: "Podcasts", value: count(of: .podcast, shown: preferences.isShown(.podcasts), one: "show", many: "shows"), page: .podcasts)
 
                     SettingsLabel("Your data")
@@ -59,6 +64,11 @@ struct SettingsView: View {
                     SettingsRow(title: "Cloud sync", value: ICloudStatus.isSignedIn ? "On" : "Off", page: .sync)
                     SettingsDivider()
                     SettingsRow(title: "Reading history", value: preferences.keepsReadingHistory ? "On" : "Off", page: .history)
+                    // Worked out from the reading history, so it goes when that is off.
+                    if preferences.keepsReadingHistory {
+                        SettingsDivider()
+                        SettingsRow(title: "Feed statistics", page: .statistics)
+                    }
                     // Set apart from the rows above, in iOS red, so it never reads as one more page.
                     deleteAllRow
                         .padding(.top, 20)
@@ -79,7 +89,7 @@ struct SettingsView: View {
             Button("Delete", role: .destructive) { deleteAll() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This unfollows every site and show, deletes your saved items and reading history, and forgets your city, on this device and in your iCloud, so your other devices clear too. Which sections show and your calendar and list choices stay. This can’t be undone.")
+            Text("This unfollows every site and show, deletes your saved items, news filters, and reading history, and forgets your city, on this device and in your iCloud, so your other devices clear too. Which sections show and your calendar and list choices stay. This can’t be undone.")
         }
         .alert("Start setup over?", isPresented: $confirmsStartOver) {
             Button("Keep my choices") { showWelcome() }
@@ -200,6 +210,10 @@ struct SettingsView: View {
             }
         case .sync:
             ICloudSyncPage()
+        case .filters:
+            NewsFiltersPage()
+        case .statistics:
+            FeedStatisticsPage()
         case .history:
             ReadingHistoryPage(preferences: preferences)
         }
@@ -572,6 +586,7 @@ struct ICloudSyncPage: View {
                 DashLine("The sites and shows you follow")
                 DashLine("Your saved items")
                 DashLine("Your reading history")
+                DashLine("Your news filters")
             }
             Text("Your events and to-dos sync through the Apple Calendar and Reminders apps, not the Decent digest app. Each device fetches news items and episodes fresh.")
                 .font(.footnote)
@@ -589,9 +604,12 @@ struct ReadingHistoryPage: View {
     @Environment(\.modelContext) private var context
     @State private var confirming = false
     @State private var cleared = false
+    @State private var isExporting = false
+    @State private var exportFailed = false
+    @State private var exported: ExportedFile?
 
     var body: some View {
-        SettingsPage(title: "Reading history", subtitle: "Decent digest keeps a private reading history of the news and episodes you open, save, and mark read.") {
+        SettingsPage(title: "Reading history", subtitle: "Decent digest keeps a private reading history of the news and episodes on your digest, and what you did with each.") {
             ShowSwitch(label: "Keep reading history", isOn: Binding(
                 get: { preferences.keepsReadingHistory },
                 set: { preferences.setKeepsReadingHistory($0) }
@@ -599,9 +617,24 @@ struct ReadingHistoryPage: View {
             PlainRule(spacing: 20)
             VStack(alignment: .leading, spacing: 8) {
                 DashLine("It stays on your device and in your own iCloud, and is never shared with the developer.")
-                DashLine("Today it keeps your lists tidy, so news and episodes you’ve already opened, saved, or marked don’t come back.")
-                DashLine("When turned off, reading history is still briefly saved until the item expires a week after it came out, so your digest matches across multiple devices. Saved items still stay saved until you remove them.")
+                DashLine("It has each item’s title, link, and the start of its summary, and when you opened, saved, or cleared it. A record is kept for 12 months.")
+                DashLine("It keeps your lists tidy, so news and episodes you’ve already opened, saved, or marked don’t come back. Feed statistics are worked out from it.")
+                DashLine("When turned off, reading history is still briefly saved until the item expires a week after it came out, so your digest matches across multiple devices, and Feed statistics are hidden. Saved items still stay saved until you remove them.")
             }
+            PlainRule(spacing: 20)
+            if isExporting {
+                Text("Preparing the file…")
+                    .foregroundStyle(Theme.secondary)
+                    .padding(.vertical, 1)
+            } else {
+                TextLink("Export reading history") { export() }
+                    .accessibilityHint("Makes a spreadsheet file and asks where to send it")
+            }
+            Text(exportFailed ? "The file couldn’t be made. Try again." : "A spreadsheet file (CSV) with a row for each item. It goes only where you send it.")
+                .font(.footnote)
+                .foregroundStyle(Theme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 4)
             PlainRule(spacing: 20)
             if cleared {
                 Text("Reading history cleared.")
@@ -609,9 +642,10 @@ struct ReadingHistoryPage: View {
             } else {
                 TextLink("Clear reading history") { confirming = true }
             }
-            Text("Your saved items stay. This can’t be undone.")
+            Text("Your saved items stay, and Feed statistics start over. This can’t be undone.")
                 .font(.footnote)
                 .foregroundStyle(Theme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 4)
         }
         .tint(Theme.accent)
@@ -622,8 +656,42 @@ struct ReadingHistoryPage: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Your saved items stay. This can’t be undone.")
+            Text("Your saved items stay, and Feed statistics start over. This can’t be undone.")
+        }
+        .sheet(item: $exported) { file in
+            ShareSheet(url: file.url)
+                .presentationDetents([.medium, .large])
+                .ignoresSafeArea()
         }
         .tint(Theme.alertTint)
     }
+
+    private func export() {
+        isExporting = true
+        exportFailed = false
+        let container = context.container
+        Task {
+            // Made off the main thread, since a year of history can be thousands of rows.
+            let url = await Task.detached { try? await HistoryReader(modelContainer: container).export() }.value
+            isExporting = false
+            exportFailed = url == nil
+            exported = url.map(ExportedFile.init)
+        }
+    }
+
+    private struct ExportedFile: Identifiable {
+        var url: URL
+        var id: URL { url }
+    }
+}
+
+/// Apple's share sheet for a file.
+private struct ShareSheet: UIViewControllerRepresentable {
+    var url: URL
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
