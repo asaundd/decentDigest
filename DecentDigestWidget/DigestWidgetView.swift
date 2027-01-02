@@ -106,12 +106,19 @@ private struct DigestWidgetContent: View {
     private func weather(_ report: WeatherReport, unit: TemperatureUnit) -> some View {
         let alerts = report.alertLine(now: entry.date)
         return VStack(alignment: .leading, spacing: 0) {
-            Link(destination: WidgetLink.weather.url) {
-                HStack(alignment: .center, spacing: 12) {
+            HStack(alignment: .center, spacing: 0) {
+                Link(destination: WidgetLink.app(.weather).url) {
                     Text(unit.degrees(report.temperature))
                         .font(.custom(Theme.serifFamily, size: 48, relativeTo: .largeTitle))
                         .kerning(-1)
                         .widgetAccentable()
+                        .padding(.trailing, 12)
+                        .frame(height: 48)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityHint("Opens Weather")
+                .layoutPriority(1)
+                Link(destination: WidgetLink.weather.url) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(WeatherRules.todayPhrase(report, now: entry.date))
                             .font(.subheadline.weight(.medium))
@@ -122,11 +129,11 @@ private struct DigestWidgetContent: View {
                     }
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                    Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity, minHeight: 48, maxHeight: 48, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                .frame(height: 48)
+                .accessibilityElement(children: .combine)
             }
-            .accessibilityElement(children: .combine)
             if let words = words(report, alerts: alerts, unit: unit) {
                 Link(destination: WidgetLink.weather.url) {
                     Text(words)
@@ -203,11 +210,11 @@ private struct DigestWidgetContent: View {
         let inner = Self.columnGap / 2
         return HStack(alignment: .top, spacing: 0) {
             if let events {
-                column(WidgetPlan.calendar(events, now: entry.date, lines: lines), section: .calendar, leading: Self.margin, trailing: todos == nil ? Self.margin : inner) { eventRow($0) }
+                column(WidgetPlan.calendar(events, now: entry.date, lines: lines), section: .calendar, app: .calendar, leading: Self.margin, trailing: todos == nil ? Self.margin : inner) { eventRow($0) }
             }
             if let todos {
                 let span = WidgetPlan.span(events ?? [], now: entry.date)
-                column(WidgetPlan.todos(todos, now: entry.date, span: span, lines: lines), section: .todos, leading: events == nil ? Self.margin : inner, trailing: Self.margin) { row in
+                column(WidgetPlan.todos(todos, now: entry.date, span: span, lines: lines), section: .todos, app: .reminders, leading: events == nil ? Self.margin : inner, trailing: Self.margin) { row in
                     (WidgetLink.todo(row.id), item(row.entry.title, time: row.time))
                 }
             }
@@ -223,9 +230,10 @@ private struct DigestWidgetContent: View {
 
     private var footerHeight: CGFloat { line + 4 }
 
-    /// The rows that fit, and at the foot what doesn't. A tap on a row opens it; a tap anywhere else in
-    /// the column, blank space included, opens the section. Margins and gaps are therefore inside the links.
-    private func column<Entry: Sendable & Identifiable>(_ column: WidgetColumn<Entry>, section: WidgetLink, leading: CGFloat, trailing: CGFloat, row: @escaping (WidgetRow<Entry>) -> (WidgetLink, some View)) -> some View {
+    /// The rows that fit, and at the foot what doesn't. A tap on a row opens it in Decent digest, and
+    /// one on the heading opens Calendar or Reminders; anywhere else in the column, blank space included,
+    /// opens the section. Margins and gaps are therefore inside the links.
+    private func column<Entry: Sendable & Identifiable>(_ column: WidgetColumn<Entry>, section: WidgetLink, app: WidgetLink.AppleApp, leading: CGFloat, trailing: CGFloat, row: @escaping (WidgetRow<Entry>) -> (WidgetLink, some View)) -> some View {
         func link(_ link: WidgetLink, above: CGFloat = 0, below: CGFloat = 0, _ label: some View) -> some View {
             Link(destination: link.url) {
                 label
@@ -239,7 +247,7 @@ private struct DigestWidgetContent: View {
         return VStack(alignment: .leading, spacing: 0) {
             FittingRows {
                 let heading = line * WidgetPlan.headingHeight
-                link(section, above: Self.ruleGap, HStack(alignment: .firstTextBaseline, spacing: 6) {
+                link(.app(app), above: Self.ruleGap, HStack(alignment: .firstTextBaseline, spacing: 6) {
                     // The same serif as the app's section titles.
                     Text(column.title)
                         .font(.custom(Theme.serifFamily, size: 18, relativeTo: .headline))
@@ -253,6 +261,7 @@ private struct DigestWidgetContent: View {
                 .frame(maxWidth: .infinity, minHeight: heading, maxHeight: heading, alignment: .topLeading))
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isHeader)
+                    .accessibilityHint(app == .calendar ? "Opens Calendar" : "Opens Reminders")
                     .layoutValue(key: OneLineHeight.self, value: heading + Self.ruleGap)
                 if let note = column.note {
                     link(section, quiet(note))

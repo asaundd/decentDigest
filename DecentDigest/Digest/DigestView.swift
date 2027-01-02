@@ -176,7 +176,13 @@ struct DigestView: View {
         .task { await playLaunch() }
         .onOpenURL { url in
             guard let link = WidgetLink(url) else { return }
-            Task { await arrive(at: link) }
+            Task {
+                if case .app(let app) = link {
+                    await passOn(to: app)
+                } else {
+                    await arrive(at: link)
+                }
+            }
         }
         // On first launch the page stays hidden under setup, then fades in when setup is done.
         .onChange(of: preferences.hasFinishedSetup) { _, finished in
@@ -345,6 +351,17 @@ struct DigestView: View {
             pageEdition += 1
             scrollPosition.scrollTo(edge: .top)
         }
+    }
+
+    /// A tap on a widget that leads to another app: opens it at once, leaving the page as it was. If it
+    /// can't be opened (Apple's apps can be deleted), the matching section stands in.
+    private func passOn(to app: WidgetLink.AppleApp) async {
+        let url = switch app {
+        case .calendar: AgendaLinks.calendar(at: .now)
+        case .reminders: AgendaLinks.reminders
+        case .weather: WeatherApp.url
+        }
+        if await !UIApplication.shared.open(url) { await arrive(at: app.section) }
     }
 
     /// A tap on a widget: closes whatever covers the page, then opens the item and brings its section to the top.
