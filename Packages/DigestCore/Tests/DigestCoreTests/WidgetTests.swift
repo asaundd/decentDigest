@@ -297,11 +297,13 @@ private func ids(_ column: WidgetColumn<AgendaEvent>) -> [String] { column.rows.
 }
 
 @Test func widgetLinksSurviveTheTrip() {
-    for link in [WidgetLink.weather, .calendar, .todos, .event("A1:B2@1799500000#1799452800"), .todo("A1/B2 &?=+#")] {
+    for link in [WidgetLink.weather, .calendar, .todos, .event("A1:B2@1799500000#1799452800"), .todo("A1/B2 &?=+#")] + WidgetLink.AppleApp.allCases.map(WidgetLink.app) {
         #expect(WidgetLink(link.url) == link)
     }
     #expect(WidgetLink(URL(string: "https://example.com/event?id=1")!) == nil)
     #expect(WidgetLink(URL(string: "decentdigest://widget/todo")!) == nil)
+    // Only the three apps, never an address of the link's choosing.
+    #expect(WidgetLink(URL(string: "decentdigest://widget/app?id=https://apple.com")!) == nil)
     #expect(WidgetLink(URL(string: "decentdigest://widget/alert?page=https://apple.com")!) == nil)
 }
 
